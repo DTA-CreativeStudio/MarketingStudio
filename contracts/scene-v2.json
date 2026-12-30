@@ -1,0 +1,166 @@
+{
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "enum": [
+        "2.0"
+      ]
+    },
+    "image": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "logo": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "background": {
+      "type": "string"
+    },
+    "provenance": {
+      "type": "object"
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "asset",
+                    "text",
+                    "path"
+                  ]
+                },
+                "box": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "minItems": 4,
+                  "maxItems": 4
+                },
+                "rotation": {
+                  "type": "integer"
+                },
+                "style": {
+                  "type": "object"
+                },
+                "locked": {
+                  "type": "boolean"
+                },
+                "clip": {
+                  "type": "boolean"
+                },
+                "group": {
+                  "type": "string"
+                },
+                "constraints": {
+                  "type": "object"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "asset": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "crop": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "runs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "color": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "color"
+                    ]
+                  }
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                },
+                "override": {
+                  "type": "boolean"
+                },
+                "hash": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "role",
+                "type",
+                "box",
+                "rotation",
+                "style",
+                "locked",
+                "clip",
+                "group",
+                "constraints"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "width",
+          "height",
+          "layers"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "image",
+    "logo",
+    "background",
+    "provenance",
+    "pages"
+  ]
+}

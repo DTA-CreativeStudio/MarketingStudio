@@ -468,6 +468,7 @@ deliver(s,mid,fields,after_commit=lambda:os._exit(42))"""
             self.post("policies/activate", v)
             self.assertEqual(self.get("state")["active"], v["id"])
 
+    @override_settings(SYNTHETIC_APPROVAL_TEST=True)
     def test_synthetic_private_brand(self):
         from .core import sha
         from PIL import ImageDraw

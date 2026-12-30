@@ -102,10 +102,37 @@ async function refresh() {
     "Workspace / Brand",
     me.choices.map((x) => [x.b, x.name + " · " + x.label]),
     brand,
-  )}<nav>${link("", "Projects")}${link("assets", "Asset library")}${link("inbox", "Review inbox")}${link("brand", "Brand versions")}${link("settings", "Settings")}</nav><small>Workstreams</small><nav>${streams.map((s, i) => link("stream/" + i, s)).join("")}</nav></aside><div><header><input id="search" type="search" aria-label="Find a project" placeholder="Search projects   Ctrl K"><span class="pill">${esc(me.user)} · ${state.role}</span>${btn("jobs", "Jobs (" + state.jobs.length + ")")}${btn("logout", "Sign out")}</header><main tabindex="-1"></main></div></div><dialog></dialog>`;
+  )}<nav>${link("", "Projects")}${link("assets", "Asset library")}${can("edit") || can("review") ? link("production", "Production") : ""}${link("inbox", "Review inbox")}${link("brand", "Brand versions")}${link("settings", "Settings")}</nav><small>Workstreams</small><nav>${streams.map((s, i) => link("stream/" + i, s)).join("")}</nav></aside><div><header><input id="search" type="search" aria-label="Find a project" placeholder="Search projects   Ctrl K"><span class="pill">${esc(me.user)} · ${state.role}</span>${btn("jobs", "Jobs (" + state.jobs.length + ")")}${btn("logout", "Sign out")}</header><main tabindex="-1"></main></div></div><dialog></dialog>`;
   const [, page, id] = location.pathname.split("/");
   const main = $("main");
   project = state.projects.find((p) => p.id === id);
+  if (can("edit") || can("review"))
+    document
+      .querySelector("aside nav")
+      .insertAdjacentHTML("beforeend", link("formats", "Formats"));
+  if (page === "formats") return formats(main);
+  if (page === "production") return production(main);
+  if (
+    page === "project" &&
+    project?.scene &&
+    (project.scene.pages || location.search.includes("layers=1")) &&
+    can("edit")
+  ) {
+    try {
+      await layers(main, project);
+    } catch (e) {
+      main.innerHTML =
+        "<h1>Layer editor unavailable</h1><p>" +
+        esc(e.message) +
+        "</p><p>Check original assets and rights, then retry.</p>" +
+        link("assets", "Inspect assets") +
+        ' <a href="">Retry</a>';
+      return;
+    }
+    if (state.jobs.some((j) => ["queued", "running"].includes(j.state)))
+      jobTimer = setTimeout(poll, 1400);
+    return;
+  }
   main.innerHTML =
     (state.private
       ? `<p class="panel">Private drafts only. Real release blocked pending original logo files, rights and final review.</p>`
@@ -127,6 +154,11 @@ async function refresh() {
       "beforeend",
       btn("revisions", "Revision history", project.id),
     );
+    if (project?.scene && can("edit"))
+      main.insertAdjacentHTML(
+        "afterbegin",
+        link("project/" + project.id + "?layers=1", "Layer editor"),
+      );
     preview();
   }
   if (page !== "settings" && page !== "new" && page !== "project")
@@ -168,8 +200,11 @@ async function poll() {
   try {
     const updated = await api("state" + pageQuery());
     state.jobs = updated.jobs;
-    if (project)
-      project = updated.projects.find((p) => p.id === project.id) || project;
+    if (project) {
+      const newer = updated.projects.find((p) => p.id === project.id);
+      if (newer && (!$("#board") || newer.head === project.head))
+        Object.assign(project, newer);
+    }
     if ($("#output")) $("#output").innerHTML = output();
     if ($("dialog")?.open && $("dialog").dataset.mode === "jobs") jobs();
     if (state.jobs.some((j) => ["queued", "running"].includes(j.state)))
@@ -230,16 +265,52 @@ function output() {
       (x) => x.r === p.head && x.kind === "render" && x.state === "succeeded",
     );
   return j || p.proof
-    ? `<h3>Rendered proof</h3><img alt="Saved PNG proof" width="230" src="/v1/jobs/${p.evidence_job || p.proof || j.id}/preview"><p><a href="/v1/jobs/${p.evidence_job || p.proof || j.id}/download">Download draft PNG</a></p>${!p.state && can("edit") ? btn("review", "Request review") : ""}${p.state === "pending" && can("review") ? btn("approved", "Approve") + btn("rejected", "Reject") : ""}`
+    ? `<h3>Rendered proof</h3><img alt="Saved PNG proof" width="230" src="/v1/jobs/${p.evidence_job || p.proof || j.id}/preview"><p><a href="/v1/jobs/${p.evidence_job || p.proof || j.id}/download">Download draft PNG</a></p>${!p.state && can("edit") ? btn("review", "Request review") : ""}${!state.private && p.state === "pending" && can("review") ? btn("approved", "Approve") + btn("rejected", "Reject") : ""}`
     : "";
 }
+function pageUrl(p, n) {
+  return "/v1/projects/" + p.id + "/page?revision=" + p.head + "&page=" + n;
+}
 function editor() {
+  if (project?.scene?.pages)
+    return (
+      "<h1>" +
+      esc(project.name) +
+      "</h1>" +
+      project.scene.pages
+        .map(
+          (pg, n) =>
+            '<img loading="lazy" style="max-width:100%" alt="Saved page ' +
+            (n + 1) +
+            '" src="' +
+            pageUrl(project, n) +
+            '">',
+        )
+        .join("") +
+      '<div id="output">' +
+      output() +
+      "</div>"
+    );
+
   if (!project) return "<p>Project unavailable in this workspace.</p>";
   const p = project,
     s = p.scene || {};
   return `<h1>${esc(p.name)}</h1><p>1080 × 1350 · ${p.state || "Draft"} · ${esc(p.digest?.slice(0, 12))}</p><div class="split"><div class="proof"><canvas aria-label="Live sketch"></canvas></div><div class="panel"><form id="scene"><fieldset ${can("edit") ? "" : "disabled"}><legend>Layers</legend>${input("text", "Headline", s.text, "text", "required maxlength=96")}${input("background", "Background", s.background || "#19372f", "color")}${picker("image", s.image)}${picker("logo", s.logo)}${input("footer", "Footer", s.footer, "text", "required maxlength=50")}${can("edit") ? submit("Save revision") : ""}</fieldset></form><p>Live sketch. Save before rendering. ${link("assets", "Manage assets")}</p>${p.head && can("jobs") ? btn("render", "Render saved PNG") : ""}<div id="output">${output()}</div></div></div>`;
 }
 async function paint(c, s) {
+  if (s?.pages && c.dataset.project) {
+    const p = state.projects.find((p) => p.id === c.dataset.project);
+    const img = new Image();
+    img.onload = () => {
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      c.getContext("2d").drawImage(img, 0, 0);
+    };
+    img.onerror = () =>
+      c.replaceWith(document.createTextNode("Preview unavailable"));
+    img.src = pageUrl(p, 0);
+    return;
+  }
   c.width = 540;
   c.height = 675;
   const ctx = c.getContext("2d");
@@ -286,7 +357,7 @@ function assets() {
   return `<h1>Asset library</h1>${can("edit") ? `<details><summary>Upload or replace an image</summary><form id="upload">${input("file", "Original", "", "file", "required accept='image/png,image/jpeg'")}${picker("parent", null, true)}<small>Choose a parent to create a replacement version.</small>${input("tags", "Tags", "", "text", "")}${["owner", "license", "territory", "expiry"].map((k) => input(k, k, k === "territory" ? "Worldwide" : "", k === "expiry" ? "date" : "text")).join("")}${input("consent", "Consent confirmed", "", "checkbox")}${submit("Upload")}</form></details>` : ""}<input id="find" placeholder="Filter assets or tags" aria-label="Filter assets"><div class="grid">${state.assets.map((a) => `<article class="card">${a.availability === "ready" ? `<div class="art"><img alt="" src="/v1/assets/${a.id}/preview"></div>` : ""}<h3>${esc(a.name)}</h3>${esc(a.tags)}<details><summary>${a.availability} · ${esc(a.rights.expiry)}</summary><pre>${esc(JSON.stringify(a.rights, null, 2))}</pre>${a.hash || ""}<p>Version ${a.id}<br>Parent ${a.parent || "Original"}</p>${btn("lineage", "Version history", a.id)}${rights(a)}<p>Preview hash ${a.preview_hash || "Unavailable"}</p>${can("edit") ? `<form id="tags-${a.id}">${input("tags", "Tags", a.tags, "text", "maxlength=300")}${submit("Update tags")}</form>` : ""}${a.state === "quarantine" && can("edit") ? `<form id="resume-${a.id}">${input("file", "Resume interrupted upload", "", "file")}${submit("Retry upload")}</form>` : a.rights.consent ? btn("download", "Download original", a.id) : "Consent revoked"}${can("edit") ? btn("revoke", "Revoke consent", a.id) : ""}</details></article>`).join("") || "No assets yet."}</div>`;
 }
 function policies() {
-  return `<h1>Brand versions</h1>${can("policy") ? setupWizard() : ""}${state.policies.map((p) => `<section class="panel"><h3>${p.digest.slice(0, 10)} · ${p.id === state.active ? "Active" : p.state}</h3><p>${esc(p.created)} · Provisional defaults</p>${can("policy") || can("review") ? btn("compare", "Compare with active", p.id) : ""}${can("policy") ? btn("validate", "Validate policy", p.id) : ""}${p.state === "draft" && can("review") ? btn("approve", "Approve policy", p.id) : p.state === "approved" && can("policy") ? (state.active === p.id ? "" : btn("activate", state.active ? "Switch to this policy" : "Publish policy internally", p.id)) : ""}</section>`).join("") || "No versions yet."}<pre id="diff"></pre>`;
+  return `<h1>Brand versions</h1>${can("policy") ? setupWizard() : ""}${state.policies.map((p) => `<section class="panel"><h3>${p.digest.slice(0, 10)} · ${p.id === state.active ? "Active" : p.state}</h3><p>${esc(p.created)} · Provisional defaults</p>${can("policy") || can("review") ? btn("compare", "Compare with active", p.id) : ""}${can("policy") ? btn("validate", "Validate policy", p.id) : ""}${!state.private && p.state === "draft" && can("review") ? btn("approve", "Approve policy", p.id) : !state.private && p.state === "approved" && can("policy") ? (state.active === p.id ? "" : btn("activate", state.active ? "Switch to this policy" : "Publish policy internally", p.id)) : ""}</section>`).join("") || "No versions yet."}<pre id="diff"></pre>`;
 }
 function limits() {
   return select("limited", "Limit to brand", [
@@ -381,9 +452,12 @@ document.onsubmit = action(async (e) => {
     const id = f.id.slice(7),
       a = state.assets.find((x) => x.id === id);
     const { reason, ...values } = d;
+    if (can("policy"))
+      for (const k of ["presenter", "portable", "reference", "restricted"])
+        values[k] = values[k] === "on";
     await api("assets/" + id + "/rights", {
       version: a.version,
-      rights: { ...values, consent: true },
+      rights: { ...a.rights, ...values, consent: true },
       reason,
     });
     return refresh();
@@ -666,7 +740,25 @@ function details() {
 }
 function rights(a) {
   if (!can("edit") || !a.rights.consent) return "";
-  return `<form id="rights-${a.id}">${["owner", "license", "territory", "expiry"].map((k) => input(k, k, a.rights[k], k === "expiry" ? "date" : "text")).join("")}${input("reason", "Reason for change")}${submit("Save rights")}</form>`;
+  const flags = can("policy")
+    ? ["presenter", "portable", "reference", "restricted"]
+        .map((k) =>
+          input(
+            k,
+            {
+              presenter: "Approved presenter consent on file",
+              portable: "Licensed for transfer",
+              reference: "Reference use permitted",
+              restricted: "Restricted",
+            }[k],
+            "on",
+            "checkbox",
+            (a.rights[k] ?? k === "reference") ? "checked" : "",
+          ),
+        )
+        .join("")
+    : "";
+  return `<form id="rights-${a.id}">${["owner", "license", "territory", "expiry"].map((k) => input(k, k, a.rights[k], k === "expiry" ? "date" : "text")).join("")}${flags}${input("reason", "Reason for change")}${submit("Save rights")}</form>`;
 }
 let searchTimer,
   searchSeq = 0;

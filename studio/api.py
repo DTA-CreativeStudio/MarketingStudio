@@ -46,6 +46,9 @@ def web(request, file="index.html"):
         content_type={
             "index.html": "text/html",
             "app.js": "text/javascript",
+            "production.js": "text/javascript",
+            "layers.js": "text/javascript",
+            "formats.js": "text/javascript",
             "style.css": "text/css",
         }[file]
         + ";charset=utf-8",
@@ -72,6 +75,9 @@ def api(request, route):
         )
     except (
         RequestDataTooBig,
+        OverflowError,
+        IndexError,
+        RecursionError,
         AttributeError,
         PermissionDenied,
         Http404,
@@ -188,6 +194,19 @@ def handle(req, route, trace):
 
     # A retry must be authorized in the same scope and membership version.
     key = req.headers.get("Idempotency-Key") if post and route != "jobs" else None
+    # Re-authorize reads and previews on replay. Never cache deleted sources,
+    # expiring asset rights or compiled private fragments in write receipts.
+    if route == "production" and d.get("op") in (
+        "history",
+        "export",
+        "compile",
+        "layout",
+        "migrate",
+        "proof",
+        "estimate",
+        "research",
+    ):
+        key = None
     if key:
         require(0 < len(key) <= 128 and key.isprintable())
         fingerprint = digest([route, m["version"], m["role"], sha(req.body)])
@@ -210,6 +229,11 @@ def handle(req, route, trace):
                     response["id"],
                 )
                 response["token"] = invitation_token(response["id"])
+            if route == "production" and d.get("op") in ("claim", "verify"):
+                from .intelligence import scrub_sources
+                from .records import Records
+
+                scrub_sources(Records(t, b, user, m, brand, actions), "claim", response)
             return response
     result = resource(req, route, trace, d, post, user, t, b, m, brand, actions)
     if post:
@@ -226,7 +250,7 @@ def handle(req, route, trace):
             t,
             b,
             user,
-            route,
+            "production/" + d["op"] if route == "production" else route,
             target,
             d.get("reason") or d.get("state") or d.get("role") or "workspace action",
             trace,
@@ -279,12 +303,38 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
         can("manage")
         check(not m["limited"])
 
+    # Synthetic private approval scenarios opt in only inside isolated tests.
+    if (
+        m["private"]
+        and post
+        and not getattr(settings, "SYNTHETIC_APPROVAL_TEST", False)
+    ):
+        check(route not in ("policies/approve", "policies/activate"))
+        check(not (route.startswith("reviews/") and d.get("state") == "approved"))
+        check(
+            not (
+                route == "production"
+                and d.get("op") in ("approveTemplate", "approveSlot", "signoff")
+            )
+        )
     parts = route.split("/")
     root = parts[0]
     id = parts[1] if len(parts) > 1 else None
     op = parts[2] if len(parts) > 2 else None
     if len(parts) > 3:
         raise Http404()
+    if root == "formats":
+        from .exports import handle
+        from .records import Records
+
+        return handle(Records(t, b, user, m, brand, actions), post, d, id, req.GET)
+    if route in ("production", "knowledge/imports"):
+        from .production import handle_production
+        from .records import Records
+
+        return handle_production(
+            Records(t, b, user, m, brand, actions), route, post, d, req.GET
+        )
     if not post:
         if route == "usage":
             can("billing")
@@ -329,10 +379,24 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
                 [b, q],
                 offset,
             )
+        if root == "projects" and op == "page":
+            from .scene import proof
+
+            row = one(
+                "SELECT scene FROM revision WHERE t=%s AND b=%s AND p=%s AND id=%s",
+                t,
+                b,
+                id,
+                req.GET["revision"],
+            )
+            return HttpResponse(
+                proof(t, b, row["scene"], int(req.GET.get("page", 0))),
+                content_type="image/png",
+            )
         if root == "projects" and op == "history":
             return dict(
                 items=db(
-                    "SELECT id,version,digest,image_hash,logo_hash,scene,created FROM revision WHERE b=%s AND p=%s ORDER BY version DESC LIMIT 50 OFFSET %s",
+                    "SELECT id,version,digest,image_hash,logo_hash,scene,created FROM revision WHERE b=%s AND p=%s ORDER BY version DESC,created DESC,id LIMIT 50 OFFSET %s",
                     b,
                     id,
                     offset,
@@ -643,6 +707,8 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
         return {}
     can("edit")
     if route == "assets":
+        if any(d["rights"].get(k) is True for k in ("presenter", "portable")):
+            can("policy")
         return start(t, b, d, user)
     if root == "assets" and op == "upload":
         return upload(t, b, id, req.body, user)
@@ -650,6 +716,14 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
         from .core import allowed
 
         require(allowed(d["rights"]), "Missing license, consent or valid expiry")
+        old = one("SELECT rights FROM asset WHERE b=%s AND id=%s FOR UPDATE", b, id)[
+            "rights"
+        ]
+        if any(
+            old.get(k) != d["rights"].get(k)
+            for k in ("presenter", "portable", "reference", "restricted")
+        ):
+            can("policy")
         # Reinstating revoked consent requires a new, documented version.
         rows = db(
             "UPDATE asset SET rights=%s,version=version+1 WHERE b=%s AND id=%s AND version=%s AND rights->>'consent'='true' RETURNING version",
@@ -751,7 +825,9 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
 
 urlpatterns = [
     path("v1/<path:route>", api),
-    re_path(r"^(?P<file>app\.js|style\.css)$", web),
+    re_path(
+        r"^(?P<file>app\.js|production\.js|layers\.js|formats\.js|style\.css)$", web
+    ),
     re_path(r"^.*$", web),
 ]
 

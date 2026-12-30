@@ -31,6 +31,10 @@ q = Redis(port=56389, decode_responses=True)
 
 
 def render(scene, images, checkpoint=lambda: None):
+    if "pages" in scene:
+        from studio.scene import render_page
+
+        return render_page(scene, images, checkpoint)
     im = Image.new("RGB", (1080, 1350), scene["background"])
     draw = ImageDraw.Draw(im)
 
@@ -132,6 +136,13 @@ def process(e):
                 images = {
                     k: original(t, b, scene[k])["bytes"] for k in ("logo", "image")
                 }
+                if "pages" in scene:
+                    validate_scene(t, b, scene)
+                    for layer in scene["pages"][0]["layers"]:
+                        if layer["type"] == "asset":
+                            images[layer["asset"]] = original(t, b, layer["asset"])[
+                                "bytes"
+                            ]
             if not db(
                 "UPDATE job SET progress=50 WHERE b=%s AND id=%s AND state='running' AND version=%s RETURNING id",
                 b,
@@ -242,6 +253,12 @@ def run():
             group_ready(stream)
             while True:
                 close_old_connections()
+                if stream == "studio":
+                    from studio.runner import run_one
+                    from studio.exports import take_export
+
+                    run_one()
+                    take_export()
                 q.set(stream + ":heartbeat", consumer, ex=30)
                 cursor, batch, *_ = q.xautoclaim(
                     stream, "creative", consumer, 16000, cursor, count=2

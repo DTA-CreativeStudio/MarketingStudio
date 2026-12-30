@@ -25,12 +25,19 @@ def validate_event(event: Event):
 paths = {}
 for entry in (
     "GET health",
+    "GET formats",
+    "POST formats",
+    "GET formats/{id}",
+    "GET production",
+    "POST production",
+    "POST knowledge/imports",
     "GET search",
     "GET invitations",
     "POST invitations/{id}/revoke",
     "POST sessions/revoke",
     "POST projects/{id}/details",
     "GET projects/{id}/history",
+    "GET projects/{id}/page",
     "GET assets/{id}/history",
     "POST assets/{id}/rights",
     "GET jobs/{id}/preview",
@@ -141,7 +148,80 @@ def optional(base, /, **extras):
 role = {
     "enum": "owner admin guest publisher strategist reviewer creator analyst billing support revoked".split()
 }
+commands = "history source sourceReview delete export plan move approveSlot cancelSlot brief process correct cancelItems research claim verify prompt modules compile branch pin revert approvePrompt estimate submit cancelRequest poll run workflow advance choose reject variant stop drafts caption signoff editCopy migrate proof layout template approveTemplate".split()
+archive = obj(
+    schemaVersion={"enum": ["1.0"]},
+    signature=string,
+    files=dict(
+        type="array", maxItems=100, items=obj(path=string, hash=string, data=free)
+    ),
+)
+layer = optional(
+    obj(
+        id=string,
+        role=string,
+        type={"enum": ["asset", "text", "path"]},
+        box=dict(type="array", items=number, minItems=4, maxItems=4),
+        rotation=number,
+        style=free,
+        locked=flag,
+        clip=flag,
+        group=string,
+        constraints=free,
+    ),
+    text=string,
+    asset=identifier,
+    crop=dict(type="array", items=dict(type="number"), minItems=2, maxItems=2),
+    runs=dict(type="array", items=obj(text=string, color=string)),
+    points=dict(
+        type="array",
+        items=dict(type="array", items=dict(type="number"), minItems=2, maxItems=2),
+    ),
+    override=flag,
+    hash=string,
+)
+document = obj(
+    schemaVersion={"enum": ["2.0"]},
+    image=identifier,
+    logo=identifier,
+    background=string,
+    provenance=free,
+    pages=dict(
+        type="array",
+        minItems=1,
+        maxItems=24,
+        items=obj(
+            id=string,
+            width=number,
+            height=number,
+            layers=dict(type="array", items=layer),
+        ),
+    ),
+)
+Path("contracts/scene-v2.json").write_text(json.dumps(document, indent=2) + "\n")
 bodies = {
+    "formats": optional(
+        obj(op={"enum": ["save", "queue", "adjudicate", "cancel", "import"]}),
+        job=identifier,
+        id=identifier,
+        base=number,
+        source=free,
+        fmt=string,
+        archive=string,
+        note=string,
+        decision=string,
+        target={"type": ["array", "null"]},
+    ),
+    "production": optional(
+        obj(op={"enum": commands}),
+        id=identifier,
+        base=number,
+        scene=free,
+        policy=nullable,
+    ),
+    "knowledge/imports": optional(
+        obj(bundle=archive), confirm=string, conflict={"enum": ["copy"]}
+    ),
     "scopes": obj(t=identifier, b=identifier),
     "accept": obj(token=string),
     "invite": optional(
@@ -178,6 +258,9 @@ job = optional(
     error_code={"type": ["string", "null"]},
 )
 success = {
+    "knowledge/imports": obj(
+        mapping=free, conflicts=strings, count=number, digest=string
+    ),
     "health": obj(api=flag, worker=flag, queue=flag),
     "login": obj(user=string),
     "invite": obj(token=string, id=identifier),
@@ -240,6 +323,11 @@ for path, methods in paths.items():
                         else string,
                     }
                 )
+        if name == "production" and verb == "get":
+            for k in ("q", "all", "policy"):
+                operation["parameters"].append(
+                    {"name": k, "in": "query", "schema": string}
+                )
         if verb == "post":
             operation["parameters"].extend(
                 [
@@ -252,13 +340,25 @@ for path, methods in paths.items():
                     {"name": "Idempotency-Key", "in": "header", "schema": string},
                 ]
             )
+        if name == "projects/{id}/page":
+            operation["parameters"].extend(
+                [
+                    {
+                        "name": "revision",
+                        "in": "query",
+                        "required": True,
+                        "schema": identifier,
+                    },
+                    {"name": "page", "in": "query", "schema": number},
+                ]
+            )
         if name == "assets/{id}":
             operation["parameters"].append(
                 {"name": "token", "in": "query", "required": True, "schema": string}
             )
         content = (
             "image/png"
-            if name.endswith(("/preview", "/download"))
+            if name.endswith(("/preview", "/download", "/page"))
             else "application/octet-stream"
             if name == "assets/{id}"
             else "application/json"
@@ -279,6 +379,11 @@ for path, methods in paths.items():
             )
             else free,
         )
+        if name == "formats/{id}":
+            content = "application/octet-stream"
+            operation["parameters"].append(
+                dict(name="ticket", required=True, schema=string, **{"in": "query"})
+            )
         operation["responses"]["2XX"].update(
             content={
                 content: {"schema": model if content == "application/json" else binary}
@@ -326,7 +431,7 @@ export function client(brand:string,csrf:string){
  const post=(path:Endpoint,body:unknown)=>request(path,{method:'POST',headers:{'Content-Type':'application/json','X-Brand':brand,'X-CSRFToken':csrf},body:JSON.stringify(body)});
  return {
   enqueue:(job:JobInput)=>post('/v1/jobs',job),
-  save:(project:string,base:string|null,scene:Scene)=>post(`/v1/projects/${project}/revisions`,{base,scene}),
+  save:(project:string,base:string|null,scene:Scene|SceneV2)=>post(`/v1/projects/${project}/revisions`,{base,scene}),
   decide:(id:string,digest:string,state:'approved'|'rejected')=>post(`/v1/reviews/${id}/decisions`,{digest,state})
  }
 }
@@ -341,7 +446,11 @@ def typescript(model):
     if model.get("format") == "binary":
         return "Blob"
     if model["type"] == "array":
-        return "Array<" + typescript(model["items"]) + ">"
+        return (
+            "Array<"
+            + (typescript(model["items"]) if "items" in model else "unknown")
+            + ">"
+        )
     if model["type"] == "object":
         if not model.get("properties"):
             return "Record<string,unknown>"
@@ -360,6 +469,12 @@ def typescript(model):
 
 
 with Path("client.ts").open("a") as f:
+    f.write("export type SceneV2 = " + typescript(document) + ";\n")
+    f.write(
+        "export type ProductionCommand = ("
+        + typescript(bodies["production"])
+        + ") & Record<string,unknown>;\n"
+    )
     f.write("export interface Operations {\n")
     for path, verbs in paths.items():
         for method, operation in verbs.items():
