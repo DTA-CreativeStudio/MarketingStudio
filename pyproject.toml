@@ -1,0 +1,5 @@
+[tool.ruff]
+target-version = "py313"
+[tool.ruff.lint.per-file-ignores]
+"worker.py" = ["E402"]
+"studio/setup.py" = ["E402"]

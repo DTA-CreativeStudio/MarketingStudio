@@ -1,0 +1,1 @@
+Greenfield Windows kit. No existing app, migration history or dependency manifests. Git main initialized with exclusions. Five named inputs listed in sources.py available locally. Logo originals, font distribution rights, provider credentials, commercial terms and hosting decisions outstanding. No real release permitted. Run python sources.py first.
