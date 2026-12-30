@@ -1,0 +1,17 @@
+/.env*
+!/.env.example
+/private-inputs/
+/development/
+/prompts/
+/START_HERE.md
+/manifest.json
+/node_modules/
+/.venv/
+/dist/
+/.next/
+/.local/
+__pycache__/
+.ruff_cache/
+*.pyc
+/WORKSPACE.md
+/*.code-workspace
