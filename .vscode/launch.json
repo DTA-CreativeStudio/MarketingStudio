@@ -1,0 +1,41 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "web",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "manage.py",
+      "args": [
+        "runserver",
+        "127.0.0.1:8031",
+        "--noreload"
+      ]
+    },
+    {
+      "name": "api",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "manage.py",
+      "args": [
+        "runserver",
+        "127.0.0.1:8032",
+        "--noreload"
+      ]
+    },
+    {
+      "name": "dispatch",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/dispatcher.mjs",
+      "envFile": "${workspaceFolder}/.env"
+    },
+    {
+      "name": "worker",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "worker.py",
+      "args": []
+    }
+  ]
+}

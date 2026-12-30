@@ -1,0 +1,42 @@
+name: verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  local:
+    # The Python 3.13.7 x64 distribution is available for Ubuntu 24.04.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - run: |
+          command -v podman || (sudo apt-get update && sudo apt-get install -y podman)
+          python -m pip install podman-compose==1.6.0
+          python -m venv .venv
+          source .venv/bin/activate
+          python -m pip install -r requirements.txt
+          npm ci --ignore-scripts
+          python init_env.py
+          podman-compose -p marketingstudio up -d
+          python probe.py
+          python sources.py
+          python manage.py migrate --noinput
+          python provision.py
+          python -m studio.setup
+          python manage.py migrate --noinput
+          npm run build
+          npm run lint
+          npm test
+          python generate.py
+          ruff format event.py
+          git diff --exit-code -- contracts event.py client.ts
+          python compatibility.py
+          python restore_check.py
+          python browser_test.py
+          python guard.py
+          if python guard.py --negative; then exit 1; fi

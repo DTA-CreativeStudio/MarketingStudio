@@ -1,0 +1,34 @@
+DO $$ BEGIN CREATE ROLE studio_app NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+CREATE TABLE tenant(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE NOT NULL, dual boolean DEFAULT true, private boolean DEFAULT false, version int DEFAULT 1);
+CREATE TABLE membership(t uuid REFERENCES tenant, actor int REFERENCES auth_user, role text NOT NULL, limited uuid, until_at timestamptz, version int DEFAULT 1, PRIMARY KEY(t,actor));
+CREATE TABLE invite(token text PRIMARY KEY,t uuid REFERENCES tenant, username text, role text, limited uuid, expires timestamptz, used boolean DEFAULT false);
+CREATE TABLE brand(t uuid REFERENCES tenant,id uuid DEFAULT gen_random_uuid(),name text,active uuid,version int DEFAULT 1, PRIMARY KEY(t,id), UNIQUE(t,name));
+ALTER TABLE membership ADD FOREIGN KEY(t,limited) REFERENCES brand;
+ALTER TABLE invite ADD FOREIGN KEY(t,limited) REFERENCES brand;
+CREATE TABLE policy(t uuid,b uuid,id uuid DEFAULT gen_random_uuid(), data jsonb, digest text, state text DEFAULT 'draft',created timestamptz DEFAULT now(),version int DEFAULT 1,PRIMARY KEY(t,b,id), FOREIGN KEY(t,b) REFERENCES brand, UNIQUE(t,b,digest));
+ALTER TABLE brand ADD FOREIGN KEY(t,id,active) REFERENCES policy;
+CREATE TABLE campaign(t uuid,b uuid,id uuid DEFAULT gen_random_uuid(),name text,version int DEFAULT 1,PRIMARY KEY(t,b,id),FOREIGN KEY(t,b) REFERENCES brand);
+CREATE TABLE project(t uuid,b uuid,id uuid DEFAULT gen_random_uuid(),name text,stream int DEFAULT 0,campaign uuid,head uuid,version int DEFAULT 1,updated timestamptz DEFAULT now(),PRIMARY KEY(t,b,id),FOREIGN KEY(t,b,campaign) REFERENCES campaign,FOREIGN KEY(t,b) REFERENCES brand);
+CREATE TABLE blob(t uuid REFERENCES tenant,hash text,bytes bytea,preview bytea,PRIMARY KEY(t,hash));
+CREATE TABLE asset(t uuid,b uuid,id uuid DEFAULT gen_random_uuid(),parent uuid,name text,hash text,rights jsonb,tags text,state text DEFAULT 'quarantine',version int DEFAULT 1,created timestamptz DEFAULT now(),PRIMARY KEY(t,b,id),FOREIGN KEY(t,b) REFERENCES brand,FOREIGN KEY(t,b,parent) REFERENCES asset,FOREIGN KEY(t,hash) REFERENCES blob);
+CREATE TABLE revision(t uuid,b uuid,id uuid DEFAULT gen_random_uuid(),p uuid,scene jsonb,digest text,author int REFERENCES auth_user,policy uuid,created timestamptz DEFAULT now(),version int,PRIMARY KEY(t,b,id), UNIQUE(t,b,p,id),FOREIGN KEY(t,b,p) REFERENCES project,FOREIGN KEY(t,b,policy) REFERENCES policy);
+ALTER TABLE project ADD FOREIGN KEY(t,b,id,head) REFERENCES revision(t,b,p,id);
+CREATE TABLE review(t uuid,b uuid,id uuid DEFAULT gen_random_uuid(),r uuid, digest text, evidence text, state text DEFAULT 'pending',actor int, decided timestamptz,PRIMARY KEY(t,b,id),UNIQUE(t,b,r),FOREIGN KEY(t,b,r) REFERENCES revision);
+CREATE TABLE job(t uuid,b uuid,id uuid DEFAULT gen_random_uuid(),r uuid,kind text,key text,actor int,state text DEFAULT 'queued',progress int DEFAULT 0,attempt int DEFAULT 0,lease timestamptz,version int DEFAULT 1,created timestamptz DEFAULT now(),PRIMARY KEY(t,b,id),UNIQUE(t,b,key),FOREIGN KEY(t,b) REFERENCES brand,FOREIGN KEY(t,b,r) REFERENCES revision);
+CREATE TABLE outbox(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), t uuid,b uuid,j uuid,trace uuid, sent timestamptz,FOREIGN KEY(t,b,j) REFERENCES job);
+CREATE TABLE result(t uuid,b uuid,j uuid,step text,hash text,bytes bytea,PRIMARY KEY(t,b,j,step),FOREIGN KEY(t,b,j) REFERENCES job);
+CREATE TABLE usage_entry(t uuid,b uuid,j uuid,step text,quantity int DEFAULT 1, created timestamptz DEFAULT now(),PRIMARY KEY(t,b,j,step),FOREIGN KEY(t,b,j,step) REFERENCES result);
+CREATE TABLE audit(t uuid REFERENCES tenant,b uuid,actor int,action text,target text,reason text,trace uuid,created timestamptz DEFAULT now());
+GRANT SELECT ON tenant,membership TO studio_app;
+GRANT INSERT,UPDATE ON membership TO studio_app;
+DO $$ DECLARE tbl text; BEGIN
+FOREACH tbl IN ARRAY ARRAY['membership','brand','campaign','policy','project','revision','asset','blob','job','outbox','review','result','usage_entry','audit','invite'] LOOP
+ EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
+ EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
+ EXECUTE format('CREATE POLICY scoped ON %I TO studio_app USING (t=nullif(current_setting(''studio.tenant'',true),'''')::uuid)',tbl);
+ EXECUTE format('GRANT SELECT,INSERT ON %I TO studio_app',tbl);
+END LOOP; END $$;
+GRANT UPDATE ON brand,campaign,project,job,outbox,invite TO studio_app;
+GRANT UPDATE(state,version) ON policy TO studio_app;
+GRANT UPDATE(state,actor,decided) ON review TO studio_app;
+GRANT UPDATE(state,rights,tags,version,hash) ON asset TO studio_app;

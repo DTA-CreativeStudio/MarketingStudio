@@ -1,0 +1,77 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "web",
+      "type": "process",
+      "command": "npm",
+      "windows": {
+        "command": "npm.cmd",
+        "options": {
+          "env": {
+            "PATH": "${workspaceFolder}\\.venv\\Scripts;${env:PATH}"
+          }
+        }
+      },
+      "args": [
+        "run",
+        "web"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "api",
+      "type": "process",
+      "command": "npm",
+      "windows": {
+        "command": "npm.cmd",
+        "options": {
+          "env": {
+            "PATH": "${workspaceFolder}\\.venv\\Scripts;${env:PATH}"
+          }
+        }
+      },
+      "args": [
+        "run",
+        "api"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "dispatch",
+      "type": "process",
+      "command": "npm",
+      "windows": {
+        "command": "npm.cmd",
+        "options": {
+          "env": {
+            "PATH": "${workspaceFolder}\\.venv\\Scripts;${env:PATH}"
+          }
+        }
+      },
+      "args": [
+        "run",
+        "dispatch"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "worker",
+      "type": "process",
+      "command": "npm",
+      "windows": {
+        "command": "npm.cmd",
+        "options": {
+          "env": {
+            "PATH": "${workspaceFolder}\\.venv\\Scripts;${env:PATH}"
+          }
+        }
+      },
+      "args": [
+        "run",
+        "worker"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}
