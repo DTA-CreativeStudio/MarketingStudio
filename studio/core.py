@@ -149,6 +149,11 @@ def original(t, b, id):
 def validate_scene(t, b, scene):
     import re
 
+    if isinstance(scene, dict) and "schemaVersion" in scene:
+        from .scene import validate
+
+        return validate(t, b, scene)
+
     require(
         isinstance(scene, dict)
         and set(scene) == {"text", "background", "image", "logo", "footer"}
