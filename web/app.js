@@ -106,6 +106,11 @@ async function refresh() {
   const [, page, id] = location.pathname.split("/");
   const main = $("main");
   project = state.projects.find((p) => p.id === id);
+  if (can("edit") || can("review"))
+    document
+      .querySelector("aside nav")
+      .insertAdjacentHTML("beforeend", link("formats", "Formats"));
+  if (page === "formats") return formats(main);
   if (page === "production") return production(main);
   if (
     page === "project" &&
@@ -447,9 +452,12 @@ document.onsubmit = action(async (e) => {
     const id = f.id.slice(7),
       a = state.assets.find((x) => x.id === id);
     const { reason, ...values } = d;
+    if (can("policy"))
+      for (const k of ["presenter", "portable", "reference", "restricted"])
+        values[k] = values[k] === "on";
     await api("assets/" + id + "/rights", {
       version: a.version,
-      rights: { ...values, consent: true },
+      rights: { ...a.rights, ...values, consent: true },
       reason,
     });
     return refresh();
@@ -732,7 +740,25 @@ function details() {
 }
 function rights(a) {
   if (!can("edit") || !a.rights.consent) return "";
-  return `<form id="rights-${a.id}">${["owner", "license", "territory", "expiry"].map((k) => input(k, k, a.rights[k], k === "expiry" ? "date" : "text")).join("")}${input("reason", "Reason for change")}${submit("Save rights")}</form>`;
+  const flags = can("policy")
+    ? ["presenter", "portable", "reference", "restricted"]
+        .map((k) =>
+          input(
+            k,
+            {
+              presenter: "Approved presenter consent on file",
+              portable: "Licensed for transfer",
+              reference: "Reference use permitted",
+              restricted: "Restricted",
+            }[k],
+            "on",
+            "checkbox",
+            (a.rights[k] ?? k === "reference") ? "checked" : "",
+          ),
+        )
+        .join("")
+    : "";
+  return `<form id="rights-${a.id}">${["owner", "license", "territory", "expiry"].map((k) => input(k, k, a.rights[k], k === "expiry" ? "date" : "text")).join("")}${flags}${input("reason", "Reason for change")}${submit("Save rights")}</form>`;
 }
 let searchTimer,
   searchSeq = 0;

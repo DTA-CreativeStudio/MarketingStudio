@@ -64,6 +64,44 @@ def run():
             p.get_by_text(label, exact=True).first.click()
 
         name = "Browser " + uuid4().hex[:8]
+        click("Formats")
+        click("+ art")
+        p.locator("#source input").first.fill(name + " art")
+        click("Save draft")
+        click("PNG")
+        for _ in range(25):
+            if p.locator("#proofs").get_by_text("Compare").count():
+                break
+            p.wait_for_timeout(1000)
+            click("Refresh proofs")
+        click("Compare")
+        p.wait_for_function(
+            "document.querySelector('#compare img')?.naturalWidth===1080"
+        )
+        click("+ diagram")
+        click("architecture")
+        expect(p.locator("#source")).to_contain_text("nodes")
+        node = p.locator(".graphStage button").first
+        node.focus()
+        node.press("ArrowRight")
+        assert json.loads(p.locator("#rawDraft").input_value())["nodes"][0]["x"] == 60
+        click("+ video")
+        click("Edit subtitle timings")
+        assert len(json.loads(p.locator("#rawDraft").input_value())["subtitles"]) == 3
+        click("+ carousel")
+        click("Use individual background tiles")
+        expect(p.locator("select[name^=tile]")).to_have_count(9)
+        click("+ art")
+        canvas = p.locator(".draftCanvas canvas")
+        canvas.scroll_into_view_if_needed()
+        box = canvas.bounding_box()
+        p.mouse.move(box["x"] + 20, box["y"] + 20)
+        p.mouse.down()
+        p.mouse.move(box["x"] + 75, box["y"] + 85)
+        p.mouse.up()
+        assert len(json.loads(p.locator("#rawDraft").input_value())["protect"]) == 1
+        p.goto(base)
+        expect(p.locator("#search")).to_be_visible()
         p.keyboard.press("Control+k")
         expect(p.locator("#search")).to_be_focused()
         p.screenshot(path=str(out / "projects.png"))

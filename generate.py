@@ -25,6 +25,9 @@ def validate_event(event: Event):
 paths = {}
 for entry in (
     "GET health",
+    "GET formats",
+    "POST formats",
+    "GET formats/{id}",
     "GET production",
     "POST production",
     "POST knowledge/imports",
@@ -197,6 +200,18 @@ document = obj(
 )
 Path("contracts/scene-v2.json").write_text(json.dumps(document, indent=2) + "\n")
 bodies = {
+    "formats": optional(
+        obj(op={"enum": ["save", "queue", "adjudicate", "cancel", "import"]}),
+        job=identifier,
+        id=identifier,
+        base=number,
+        source=free,
+        fmt=string,
+        archive=string,
+        note=string,
+        decision=string,
+        target={"type": ["array", "null"]},
+    ),
     "production": optional(
         obj(op={"enum": commands}),
         id=identifier,
@@ -364,6 +379,11 @@ for path, methods in paths.items():
             )
             else free,
         )
+        if name == "formats/{id}":
+            content = "application/octet-stream"
+            operation["parameters"].append(
+                dict(name="ticket", required=True, schema=string, **{"in": "query"})
+            )
         operation["responses"]["2XX"].update(
             content={
                 content: {"schema": model if content == "application/json" else binary}
@@ -426,7 +446,11 @@ def typescript(model):
     if model.get("format") == "binary":
         return "Blob"
     if model["type"] == "array":
-        return "Array<" + typescript(model["items"]) + ">"
+        return (
+            "Array<"
+            + (typescript(model["items"]) if "items" in model else "unknown")
+            + ">"
+        )
     if model["type"] == "object":
         if not model.get("properties"):
             return "Record<string,unknown>"

@@ -1,6 +1,106 @@
 * {
   box-sizing: border-box;
 }
+.draftCanvas canvas {
+  display: block;
+  touch-action: none;
+  max-width: 100%;
+  max-height: 350px;
+  margin: 8px auto;
+  cursor: crosshair;
+}
+.stripNav {
+  display: flex;
+  overflow: auto;
+  gap: 4px;
+  scroll-snap-type: x proximity;
+}
+.stripNav button {
+  flex: none;
+  scroll-snap-align: start;
+}
+.graphStage {
+  max-width: 640px;
+  aspect-ratio: 3/2;
+  background: #f4f8f5;
+  position: relative;
+  margin: auto;
+}
+.graphStage svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.graphStage button {
+  position: absolute;
+  width: 19.82%;
+  height: 10.56%;
+  padding: 2px;
+  background: #126068;
+  color: white;
+  font-size: clamp(10px, 1.1vw, 14px);
+  overflow: hidden;
+}
+.graphStage button:focus-visible {
+  outline: 4px solid #c26117;
+}
+.formatbar,
+#compare {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0;
+}
+.formatgrid {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(280px, 2fr) minmax(
+      210px,
+      1.25fr
+    );
+  gap: 18px;
+  align-items: start;
+}
+.formatgrid section,
+.formatgrid div,
+.formatgrid label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.formatgrid input,
+.formatgrid select,
+.formatgrid textarea {
+  width: 100%;
+  min-width: 0;
+}
+.formatgrid button,
+.formatgrid label {
+  margin: 4px 0;
+}
+.formatgrid details {
+  padding: 10px;
+  border-left: 2px solid #cee1d2;
+}
+#proofs {
+  overflow-wrap: anywhere;
+}
+#compare {
+  flex-wrap: nowrap;
+  overflow: auto;
+  align-items: start;
+}
+#compare img,
+#compare iframe,
+#compare video {
+  flex: none;
+  max-width: none;
+  resize: horizontal;
+}
+@media (max-width: 1000px) {
+  .formatgrid {
+    grid-template-columns: 1fr;
+  }
+}
 body {
   margin: 0;
   color: #212924;

@@ -48,6 +48,7 @@ def web(request, file="index.html"):
             "app.js": "text/javascript",
             "production.js": "text/javascript",
             "layers.js": "text/javascript",
+            "formats.js": "text/javascript",
             "style.css": "text/css",
         }[file]
         + ";charset=utf-8",
@@ -322,6 +323,11 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
     op = parts[2] if len(parts) > 2 else None
     if len(parts) > 3:
         raise Http404()
+    if root == "formats":
+        from .exports import handle
+        from .records import Records
+
+        return handle(Records(t, b, user, m, brand, actions), post, d, id, req.GET)
     if route in ("production", "knowledge/imports"):
         from .production import handle_production
         from .records import Records
@@ -701,6 +707,8 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
         return {}
     can("edit")
     if route == "assets":
+        if any(d["rights"].get(k) is True for k in ("presenter", "portable")):
+            can("policy")
         return start(t, b, d, user)
     if root == "assets" and op == "upload":
         return upload(t, b, id, req.body, user)
@@ -708,6 +716,14 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
         from .core import allowed
 
         require(allowed(d["rights"]), "Missing license, consent or valid expiry")
+        old = one("SELECT rights FROM asset WHERE b=%s AND id=%s FOR UPDATE", b, id)[
+            "rights"
+        ]
+        if any(
+            old.get(k) != d["rights"].get(k)
+            for k in ("presenter", "portable", "reference", "restricted")
+        ):
+            can("policy")
         # Reinstating revoked consent requires a new, documented version.
         rows = db(
             "UPDATE asset SET rights=%s,version=version+1 WHERE b=%s AND id=%s AND version=%s AND rights->>'consent'='true' RETURNING version",
@@ -809,7 +825,9 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
 
 urlpatterns = [
     path("v1/<path:route>", api),
-    re_path(r"^(?P<file>app\.js|production\.js|layers\.js|style\.css)$", web),
+    re_path(
+        r"^(?P<file>app\.js|production\.js|layers\.js|formats\.js|style\.css)$", web
+    ),
     re_path(r"^.*$", web),
 ]
 

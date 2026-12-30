@@ -449,9 +449,11 @@ def proof(t, b, scene, index):
     return raw.getvalue()
 
 
-def render_page(scene, images, checkpoint, index=0):
+def render_page(scene, images, checkpoint, index=0, alpha=False, vector=None):
     p = scene["pages"][index]
-    canvas = Image.new("RGBA", (p["width"], p["height"]), scene["background"])
+    canvas = Image.new(
+        "RGBA", (p["width"], p["height"]), None if alpha else scene["background"]
+    )
     for a in p["layers"]:
         checkpoint()
         x, y, w, h = a["box"]
@@ -459,9 +461,9 @@ def render_page(scene, images, checkpoint, index=0):
         draw = ImageDraw.Draw(tile)
         color = a["style"].get("color", "#ffffff")
         if a["type"] == "asset":
-            im = ImageOps.exif_transpose(
-                Image.open(io.BytesIO(images[a["asset"]]))
-            ).convert("RGBA")
+            from .formats import rgb_source
+
+            im = rgb_source(images[a["asset"]])
             if a["role"] == "logo":
                 logo = ImageOps.contain(im, (w, h))
                 tile.alpha_composite(
@@ -500,4 +502,36 @@ def render_page(scene, images, checkpoint, index=0):
             x += (w - tile.width) // 2
             y += (h - tile.height) // 2
         canvas.alpha_composite(tile, (x, y))
-    return canvas.convert("RGB")
+        if vector:
+            if a["type"] == "asset":
+                vector.picture(tile, x, y)
+                continue
+            x, y = a["box"][:2]
+            if a["rotation"]:
+                vector.parts.append(
+                    f'<g transform="rotate({float(a["rotation"])} {x + w / 2} {y + h / 2})">'
+                )
+            if a["type"] == "path":
+                pts = " ".join(f"{x + u * w},{y + v * h}" for u, v in a["points"])
+                vector.parts.append(f'<polygon points="{pts}" fill="{color}"/>')
+            else:
+                from html import escape
+
+                cursor = 0
+                for i, line in enumerate(rows):
+                    if not line:
+                        continue
+                    content = escape(line)
+                    if colors:
+                        cursor = a["text"].index(line, cursor)
+                        content = "".join(
+                            f'<tspan fill="{colors[cursor + j]}">{escape(char)}</tspan>'
+                            for j, char in enumerate(line)
+                        )
+                        cursor += len(line)
+                    vector.parts.append(
+                        f'<text x="{x}" y="{y + i * step + font.getmetrics()[0]}" font-family="Aileron,sans-serif" font-size="{a["style"]["size"]}" fill="{color}" textLength="{font.getlength(line)}" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{content}</text>'
+                    )
+            if a["rotation"]:
+                vector.parts.append("</g>")
+    return canvas if alpha else canvas.convert("RGB")

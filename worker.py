@@ -255,8 +255,10 @@ def run():
                 close_old_connections()
                 if stream == "studio":
                     from studio.runner import run_one
+                    from studio.exports import take_export
 
                     run_one()
+                    take_export()
                 q.set(stream + ":heartbeat", consumer, ex=30)
                 cursor, batch, *_ = q.xautoclaim(
                     stream, "creative", consumer, 16000, cursor, count=2

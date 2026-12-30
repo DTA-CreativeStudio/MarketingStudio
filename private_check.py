@@ -54,6 +54,16 @@ def verify():
         assert prompts(s, dict(op="modules", policy=record["id"]))["imported"] == 52
         assert prompts(s, dict(op="modules", policy=record["id"]))["imported"] == 0
         config = presets(record["data"])
+        from studio.preflight import report
+
+        policy = record["data"]["config"]
+        for tier, threshold in policy["quality"]["thresholds"].items():
+            qa = report(dict(kind="art", title="Check", tier=tier), policy)
+            assert (
+                qa["threshold"] == threshold
+                and qa["weights"] == policy["quality"]["weights"]
+                and not qa["release"]
+            )
         contact = record["data"]["config"]["brand"]
         count = 0
         for style in config["styles"]:
