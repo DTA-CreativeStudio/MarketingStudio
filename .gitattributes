@@ -1,0 +1,7 @@
+# Keep Prettier inputs consistent on Windows and the Ubuntu runner.
+/web/*.js text eol=lf
+/web/*.html text eol=lf
+/web/*.css text eol=lf
+/dispatcher.mjs text eol=lf
+/verify.mjs text eol=lf
+/contracts/check.mjs text eol=lf
