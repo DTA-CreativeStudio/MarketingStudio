@@ -212,6 +212,14 @@ def process(e):
                 proof.getvalue(),
             )
             settle(context, render_ref(row))
+            transaction.on_commit(
+                lambda: logging.info(
+                    "worker completed trace=%s job=%s artifact=%s",
+                    e["traceId"],
+                    j,
+                    sha(data),
+                )
+            )
             db(
                 "INSERT INTO usage_entry(t,b,j,step) VALUES(%s,%s,%s,'png') ON CONFLICT DO NOTHING",
                 t,
@@ -260,6 +268,7 @@ def deliver(stream, mid, fields, after_commit=None):
 
 
 def run():
+    next_monitor = 0
     consumer = uid()
     stream = os.getenv("STUDIO_STREAM", "studio")
     cursor = "0-0"
@@ -275,11 +284,18 @@ def run():
                     from studio.delivery import tick
 
                     from studio.commerce import expire_one
+                    from studio.maintenance import tick as maintain
 
                     expire_one()
                     tick()
                     run_one()
                     take_export()
+                    if time.monotonic() >= next_monitor:
+                        from studio.maintenance import monitor
+
+                        next_monitor = time.monotonic() + 15
+                        monitor()
+                    maintain()
                 q.set(stream + ":heartbeat", consumer, ex=30)
                 cursor, batch, *_ = q.xautoclaim(
                     stream, "creative", consumer, 16000, cursor, count=2

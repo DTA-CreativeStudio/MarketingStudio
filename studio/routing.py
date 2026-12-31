@@ -159,6 +159,9 @@ def select_provider(s, d):
 
 
 def request(s, d):
+    from .governance import policy
+
+    check(policy(s)["region"] == "local")
     from .commerce import contract
 
     s.allow("jobs")

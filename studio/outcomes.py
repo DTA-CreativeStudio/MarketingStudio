@@ -108,6 +108,10 @@ def ingest(s, d):
         key = digest([r["source"], r["event"]])
         if key in keys:
             continue
+        if r.get("asset"):
+            from .core import original
+
+            original(s.t, s.b, r["asset"])
         keys.add(key)
         require(
             all(
@@ -129,6 +133,7 @@ def ingest(s, d):
             "metric",
             dict(
                 key=key,
+                asset=r.get("asset"),
                 measure=r["measure"],
                 source=r["source"],
                 definition=r["measure"],

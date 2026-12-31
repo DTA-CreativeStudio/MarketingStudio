@@ -6,7 +6,7 @@ from settings import env
 
 with psycopg.connect(
     host="127.0.0.1",
-    port=55438,
+    port=int(env.get("STUDIO_DB_PORT", "55438")),
     user="postgres",
     password=env["DB_PASSWORD"],
     dbname="postgres",

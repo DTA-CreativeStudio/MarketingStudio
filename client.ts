@@ -9,7 +9,7 @@ export interface Event {
   kind: "thumbnail.requested" | "render.requested";
   idempotencyKey: string;
 }
-export type Endpoint = `/v1/health` | `/v1/formats` | `/v1/formats/${string}` | `/v1/production` | `/v1/knowledge/imports` | `/v1/search` | `/v1/invitations` | `/v1/invitations/${string}/revoke` | `/v1/sessions/revoke` | `/v1/projects/${string}/details` | `/v1/projects/${string}/history` | `/v1/projects/${string}/page` | `/v1/assets/${string}/history` | `/v1/assets/${string}/rights` | `/v1/jobs/${string}/preview` | `/v1/policies/inspect` | `/v1/login` | `/v1/logout` | `/v1/scopes` | `/v1/state` | `/v1/projects` | `/v1/projects/${string}/revisions` | `/v1/projects/${string}/review` | `/v1/reviews/${string}/decisions` | `/v1/jobs` | `/v1/jobs/${string}` | `/v1/jobs/${string}/cancel` | `/v1/jobs/${string}/retry` | `/v1/jobs/${string}/download` | `/v1/assets` | `/v1/assets/${string}/upload` | `/v1/policies` | `/v1/policies/activate` | `/v1/policies/approve` | `/v1/policies/validate` | `/v1/audit` | `/v1/members` | `/v1/usage` | `/v1/policies/${string}` | `/v1/assets/${string}/preview` | `/v1/assets/${string}/sign` | `/v1/assets/${string}` | `/v1/assets/${string}/revoke` | `/v1/invite` | `/v1/accept` | `/v1/authority` | `/v1/assets/${string}/metadata`;
+export type Endpoint = `/v1/health` | `/v1/platform` | `/v1/control` | `/v1/oidc` | `/v1/developer/worker` | `/v1/developer/campaigns` | `/v1/developer/renders` | `/v1/developer/assets` | `/v1/developer/approvals` | `/v1/developer/metrics` | `/v1/developer/scim/v2/Users/${string}` | `/v1/developer/scim/v2/Users` | `/v1/formats` | `/v1/formats/${string}` | `/v1/production` | `/v1/knowledge/imports` | `/v1/search` | `/v1/invitations` | `/v1/invitations/${string}/revoke` | `/v1/sessions/revoke` | `/v1/projects/${string}/details` | `/v1/projects/${string}/history` | `/v1/projects/${string}/page` | `/v1/assets/${string}/history` | `/v1/assets/${string}/rights` | `/v1/jobs/${string}/preview` | `/v1/policies/inspect` | `/v1/login` | `/v1/logout` | `/v1/scopes` | `/v1/state` | `/v1/projects` | `/v1/projects/${string}/revisions` | `/v1/projects/${string}/review` | `/v1/reviews/${string}/decisions` | `/v1/jobs` | `/v1/jobs/${string}` | `/v1/jobs/${string}/cancel` | `/v1/jobs/${string}/retry` | `/v1/jobs/${string}/download` | `/v1/assets` | `/v1/assets/${string}/upload` | `/v1/policies` | `/v1/policies/activate` | `/v1/policies/approve` | `/v1/policies/validate` | `/v1/audit` | `/v1/members` | `/v1/usage` | `/v1/policies/${string}` | `/v1/assets/${string}/preview` | `/v1/assets/${string}/sign` | `/v1/assets/${string}` | `/v1/assets/${string}/revoke` | `/v1/invite` | `/v1/accept` | `/v1/authority` | `/v1/assets/${string}/metadata`;
 export function request(path:Endpoint, options:RequestInit={}){return fetch(path,options)}
 export type Scene = {text: string; footer: string; image: string; logo: string; background: string};
 export type JobInput = {kind:'thumbnail'; idempotencyKey:string} | {kind:'render'; idempotencyKey:string; revisionId:string};
@@ -25,6 +25,24 @@ export type SceneV2 = { schemaVersion: "2.0"; image: string; logo: string; backg
 export type ProductionCommand = ({ op: "history"|"source"|"sourceReview"|"delete"|"export"|"plan"|"move"|"approveSlot"|"cancelSlot"|"brief"|"process"|"correct"|"cancelItems"|"research"|"claim"|"verify"|"prompt"|"modules"|"compile"|"branch"|"pin"|"revert"|"approvePrompt"|"estimate"|"submit"|"cancelRequest"|"poll"|"run"|"workflow"|"advance"|"choose"|"reject"|"variant"|"stop"|"drafts"|"caption"|"signoff"|"editCopy"|"migrate"|"proof"|"layout"|"template"|"approveTemplate"; id?: string; base?: number; scene?: Record<string,unknown>; policy?: string|null }) & Record<string,unknown>;
 export interface Operations {
   "GET /v1/health": { body: undefined; result: { api: boolean; worker: boolean; queue: boolean } };
+  "GET /v1/platform": { body: undefined; result: Record<string,unknown> };
+  "POST /v1/platform": { body: Record<string,unknown>; result: Record<string,unknown> };
+  "GET /v1/control": { body: undefined; result: Record<string,unknown> };
+  "POST /v1/control": { body: Record<string,unknown>; result: Record<string,unknown> };
+  "POST /v1/oidc": { body: Record<string,unknown>; result: Record<string,unknown> };
+  "POST /v1/developer/worker": { body: Record<string,unknown>; result: Record<string,unknown> };
+  "POST /v1/developer/campaigns": { body: { name: string }; result: Record<string,unknown> };
+  "GET /v1/developer/campaigns": { body: undefined; result: Record<string,unknown> };
+  "POST /v1/developer/renders": { body: { revisionId: string; campaignId?: string }; result: Record<string,unknown> };
+  "GET /v1/developer/renders": { body: undefined; result: Record<string,unknown> };
+  "GET /v1/developer/assets": { body: undefined; result: Record<string,unknown> };
+  "GET /v1/developer/approvals": { body: undefined; result: Record<string,unknown> };
+  "GET /v1/developer/metrics": { body: undefined; result: Record<string,unknown> };
+  "PATCH /v1/developer/scim/v2/Users/{id}": { body: Record<string,unknown>; result: Record<string,unknown> };
+  "GET /v1/developer/scim/v2/Users/{id}": { body: undefined; result: Record<string,unknown> };
+  "DELETE /v1/developer/scim/v2/Users/{id}": { body: undefined; result: Record<string,unknown> };
+  "POST /v1/developer/scim/v2/Users": { body: { userName: string; externalId: string }; result: Record<string,unknown> };
+  "GET /v1/developer/scim/v2/Users": { body: undefined; result: Record<string,unknown> };
   "GET /v1/formats": { body: undefined; result: Record<string,unknown> };
   "POST /v1/formats": { body: { op: "save"|"queue"|"adjudicate"|"cancel"|"import"; job?: string; id?: string; base?: number; source?: Record<string,unknown>; fmt?: string; archive?: string; note?: string; decision?: string; target?: Array<unknown>|null }; result: Record<string,unknown> };
   "GET /v1/formats/{id}": { body: undefined; result: Blob };

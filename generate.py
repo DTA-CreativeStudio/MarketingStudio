@@ -25,6 +25,24 @@ def validate_event(event: Event):
 paths = {}
 for entry in (
     "GET health",
+    "GET platform",
+    "POST platform",
+    "GET control",
+    "POST control",
+    "POST oidc",
+    "POST developer/worker",
+    "POST developer/campaigns",
+    "GET developer/campaigns",
+    "POST developer/renders",
+    "GET developer/renders",
+    "GET developer/assets",
+    "GET developer/approvals",
+    "GET developer/metrics",
+    "PATCH developer/scim/v2/Users/{id}",
+    "POST developer/scim/v2/Users",
+    "GET developer/scim/v2/Users",
+    "GET developer/scim/v2/Users/{id}",
+    "DELETE developer/scim/v2/Users/{id}",
     "GET formats",
     "POST formats",
     "GET formats/{id}",
@@ -200,6 +218,12 @@ document = obj(
 )
 Path("contracts/scene-v2.json").write_text(json.dumps(document, indent=2) + "\n")
 bodies = {
+    "developer/campaigns": obj(name=string),
+    "developer/renders": optional(obj(revisionId=identifier), campaignId=identifier),
+    "developer/worker": free,
+    "control": free,
+    "platform": free,
+    "oidc": free,
     "formats": optional(
         obj(op={"enum": ["save", "queue", "adjudicate", "cancel", "import"]}),
         job=identifier,
@@ -289,6 +313,38 @@ success = {
 for path, methods in paths.items():
     name = path[4:]
     for verb, operation in methods.items():
+        if name.startswith("developer/"):
+            operation["security"] = [{"credential": []}]
+            if name.startswith("developer/scim/"):
+                if "{id}" in name:
+                    operation["parameters"][0]["schema"] = number
+                if verb in ("patch", "post"):
+                    operation["requestBody"] = dict(
+                        required=True,
+                        content={
+                            "application/scim+json": {
+                                "schema": free
+                                if verb == "patch"
+                                else obj(userName=string, externalId=string)
+                            }
+                        },
+                    )
+            elif verb == "post" and name != "developer/worker":
+                operation["parameters"].append(
+                    dict(
+                        name="Idempotency-Key",
+                        required=True,
+                        schema=string,
+                        **{"in": "header"},
+                    )
+                )
+            elif verb == "get" and name != "developer/metrics":
+                operation["parameters"].extend(
+                    [
+                        dict(name=k, schema=v, **{"in": "query"})
+                        for k, v in [("offset", number), ("id", identifier)]
+                    ]
+                )
         if (
             name
             in (
@@ -395,7 +451,14 @@ for path, methods in paths.items():
         }
 Path("contracts/openapi.json").write_text(
     json.dumps(
-        dict(openapi="3.1.0", info=dict(title="Studio", version="1.0"), paths=paths),
+        dict(
+            openapi="3.1.0",
+            info=dict(title="Studio", version="1.0"),
+            paths=paths,
+            components=dict(
+                securitySchemes=dict(credential=dict(type="http", scheme="bearer"))
+            ),
+        ),
         indent=2,
     )
     + "\n"

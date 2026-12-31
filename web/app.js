@@ -38,7 +38,9 @@ async function api(path, body) {
     if (
       epoch !== n ||
       !body ||
-      ["accept", "login", "logout", "scopes"].includes(path)
+      ["accept", "login", "logout", "scopes", "control", "platform"].includes(
+        path,
+      )
     )
       throw error;
     res = await fetch("/v1/" + path, options);
@@ -63,11 +65,19 @@ const select = (name, label, list, value) =>
 const can = (a) => state.actions.includes(a);
 function login() {
   brand = null;
-  app.innerHTML = `<form class="panel login" id="login">${logo}<h1>Welcome back</h1><p>Sign in to your local workspace.</p>${input("username", "Username")}${input("password", "Password", "", "password")}${submit("Sign in")}</form><details class="panel"><summary>Create a trial workspace</summary><form id="signup">${input("email", "Email", "", "email")}${input("password", "Password (12 or more characters)", "", "password")}${input("organization", "Organization")}${input("brand", "First brand")}${submit("Request verification")}</form><form id="verify">${input("token", "Local test mail token")}${submit("Verify email")}</form></details>`;
+  const federation =
+    '<details class="panel"><summary>Local federation test</summary><form id="challenge"><button>Request identity nonce</button><output id="nonce" aria-live="polite"></output></form><form id="federation"><label>Synthetic identity token<input type="password" autocomplete="off" name="id_token" required></label><button>Verify test identity</button></form></details>';
+  app.innerHTML =
+    `<form class="panel login" id="login">${logo}<h1>Welcome back</h1><p>Sign in to your local workspace.</p>${input("username", "Username")}${input("password", "Password", "", "password")}${submit("Sign in")}</form><details class="panel"><summary>Create a trial workspace</summary><form id="signup">${input("email", "Email", "", "email")}${input("password", "Password (12 or more characters)", "", "password")}${input("organization", "Organization")}${input("brand", "First brand")}${submit("Request verification")}</form><form id="verify">${input("token", "Local test mail token")}${submit("Verify email")}</form></details>` +
+    federation;
 }
 async function boot() {
   try {
     me = await api("scopes");
+    if (me.staff && location.pathname === "/platform") {
+      app.innerHTML = '<main tabindex="-1"></main>' + btn("logout", "Sign out");
+      return controls($("main"), true);
+    }
     if (!me.choices.length) {
       app.innerHTML = `<form id="accept" class="login panel">${input("token", "Invitation token")}${submit("Accept invite")} ${btn("logout", "Sign out")}</form>`;
       return;
@@ -112,9 +122,12 @@ async function refresh() {
       .insertAdjacentHTML("beforeend", link("formats", "Formats"));
   $("aside nav").insertAdjacentHTML(
     "beforeend",
-    link("operations", "Operations"),
+    link("operations", "Operations") +
+      link("control", "Help & controls") +
+      (me.staff ? '<a href="/platform">Platform</a>' : ""),
   );
   if (page === "operations") return operations(main);
+  if (page === "control") return controls(main, false);
   if (page === "formats") return formats(main);
   if (page === "production") return production(main);
   if (
@@ -481,13 +494,23 @@ document.onsubmit = action(async (e) => {
       say("Check the local test mailbox for your verification token.");
       return;
     case "verify":
-      await api("verify", d);
+      if (!(await api("verify", d)).verified) {
+        say("Verification received. Provisioning needs a staff retry.");
+        return;
+      }
       login();
       say("Verified. Sign in with your email.");
       return;
     case "login":
       await api("login", d);
       return boot();
+    case "federation":
+      await api("oidc", d);
+      f.reset();
+      return boot();
+    case "challenge":
+      $("#nonce").textContent = (await api("oidc", {})).nonce;
+      return;
     case "new":
       d.stream = Number(d.stream);
       location.href = "/project/" + (await api("projects", d)).id;

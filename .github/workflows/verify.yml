@@ -31,7 +31,15 @@ jobs:
           python manage.py migrate --noinput
           npm run build
           npm run lint
-          npm test
+          python qualify.py
+          node verify.mjs
+          python release.py plan
+          python release.py inventory
+          python release.py build dta
+          python release.py build saas
+          python release.py build private-worker
+          python release.py report
+          python pilot.py
           python generate.py
           ruff format event.py
           git diff --exit-code -- contracts event.py client.ts

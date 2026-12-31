@@ -1,0 +1,7 @@
+{
+  "development": {"track":"shared","workers":1,"memoryMiB":2048,"external":false,"database":"local","storage":"postgres"},
+  "staging": {"track":"shared","workers":2,"memoryMiB":4096,"external":false,"database":"managed-staging","storage":"isolated-staging"},
+  "dta": {"track":"private","workers":2,"memoryMiB":4096,"external":false,"database":"managed-private","storage":"isolated-private"},
+  "saas": {"track":"commercial","workers":4,"memoryMiB":8192,"external":false,"database":"managed-commercial","storage":"isolated-commercial"},
+  "private-worker": {"track":"connector","workers":1,"memoryMiB":1024,"external":false,"database":null,"storage":"local"}
+}

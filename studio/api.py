@@ -10,6 +10,7 @@ from django.db import transaction, IntegrityError, DataError
 from django.http import HttpResponse, JsonResponse, Http404
 from django.urls import path, re_path
 from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.csrf import csrf_exempt
 from django.conf import settings
 from .core import (
     db,
@@ -50,6 +51,7 @@ def web(request, file="index.html"):
             "production.js": "text/javascript",
             "layers.js": "text/javascript",
             "operations.js": "text/javascript",
+            "control.js": "text/javascript",
             "formats.js": "text/javascript",
             "style.css": "text/css",
         }[file]
@@ -58,6 +60,9 @@ def web(request, file="index.html"):
 
 
 def api(request, route):
+    import time
+
+    started = time.monotonic()
     trace = uid()
     try:
         with transaction.atomic():
@@ -117,15 +122,44 @@ def api(request, route):
             status=code,
         )
     response["X-Correlation-ID"] = trace
+    logging.info(
+        pack(
+            dict(
+                trace=trace,
+                status=response.status_code,
+                ms=round(1000 * (time.monotonic() - started)),
+                component="api",
+            )
+        )
+    )
     response["Cache-Control"] = "private, no-store"
     return response
 
 
 def handle(req, route, trace):
     post = req.method == "POST"
-    check(post or req.method == "GET")
-    d = json.loads(req.body) if post and req.content_type == "application/json" else {}
+    patch = req.method == "PATCH" and route.startswith("developer/scim/v2/Users/")
+    check(
+        post
+        or req.method == "GET"
+        or patch
+        or (req.method == "DELETE" and route.startswith("developer/scim/v2/Users/"))
+    )
+    d = (
+        json.loads(req.body)
+        if (post or patch)
+        and req.content_type in ("application/json", "application/scim+json")
+        else {}
+    )
     require(isinstance(d, dict))
+    if route.startswith("developer/"):
+        from .developer import service
+
+        return service(req, route.split("/", 1)[1], post, d, trace)
+    if route == "oidc" and post:
+        from .governance import federation
+
+        return federation(req, d)
     if route == "health" and not post:
         from redis import Redis
 
@@ -141,12 +175,22 @@ def handle(req, route, trace):
         user = auth.authenticate(req, username=d["username"], password=d["password"])
         check(user)
         auth.login(req, user)
+        req.session.pop("federated", None)
         logging.info("Login actor=%s trace=%s", user.pk, trace)
         req.session.pop("scope", None)
         return {"user": user.username}
     check(req.user.is_authenticated)
     user = req.user.pk
     identify(user)
+    federation_scope = req.session.get("federated")
+    if federation_scope and route != "logout":
+        import time
+
+        check(time.time() < federation_scope[2] and route not in ("accept", "platform"))
+    if route == "platform":
+        from .platform import staff
+
+        return staff(req.user, d, post, trace)
     if route == "logout" and post:
         logging.info("Logout actor=%s trace=%s", user, trace)
         auth.logout(req)
@@ -187,17 +231,23 @@ def handle(req, route, trace):
             "SELECT membership.t,tenant.name,brand.id b,brand.name label FROM membership JOIN tenant ON tenant.id=membership.t JOIN brand ON brand.t=membership.t WHERE actor=%s AND role!='revoked' AND (until_at IS NULL OR until_at>now()) AND (limited IS NULL OR limited=brand.id) ORDER BY tenant.name DESC,brand.name",
             user,
         )
+        if federation_scope:
+            choices = [c for c in choices if c["t"] == federation_scope[0]]
         if post:
             check(any(x["t"] == d["t"] and x["b"] == d["b"] for x in choices))
             req.session["scope"] = [d["t"], d["b"]]
         return dict(
-            choices=choices, current=req.session.get("scope"), user=req.user.username
+            choices=choices,
+            current=req.session.get("scope"),
+            user=req.user.username,
+            staff=req.user.is_staff,
         )
     check(req.session.get("scope"))
     t, b = req.session["scope"]
+    check(not federation_scope or federation_scope[0] == t)
     check(req.headers.get("X-Brand", b) == b)
     if post and (
-        route.startswith("jobs/")
+        route.startswith(("jobs/", "assets/"))
         or route
         in (
             "members",
@@ -205,6 +255,7 @@ def handle(req, route, trace):
             "authority",
             "jobs",
             "operations",
+            "control",
             "invite",
             "formats",
             "production",
@@ -217,6 +268,9 @@ def handle(req, route, trace):
     from .commerce import gate, lifecycle, seats
 
     context = Records(t, b, user, m, brand, actions)
+    from .governance import enforce
+
+    enforce(context, req.session)
     life = lifecycle(context)
     if life not in ("active", "grace"):
         check(
@@ -245,9 +299,10 @@ def handle(req, route, trace):
             )
     if m["limited"]:
         actions = [a for a in actions if a != "manage"]
-
     # A retry must be authorized in the same scope and membership version.
     key = req.headers.get("Idempotency-Key") if post and route != "jobs" else None
+    if route == "control" and d.get("op") in ("diagnose", "audit"):
+        key = None
     # Re-authorize reads and previews on replay. Never cache deleted sources,
     # expiring asset rights or compiled private fragments in write receipts.
     if route == "production" and d.get("op") in (
@@ -322,7 +377,12 @@ def handle(req, route, trace):
     if post and route == "invite":
         manage_invites(m)
         seats(context)
-    result = resource(req, route, trace, d, post, user, t, b, m, brand, actions)
+    if route == "control":
+        from .platform import control
+
+        result = control(context, d, post)
+    else:
+        result = resource(req, route, trace, d, post, user, t, b, m, brand, actions)
     if post:
         target = (
             result.get("id")
@@ -337,9 +397,16 @@ def handle(req, route, trace):
             t,
             b,
             user,
-            route + "/" + d["op"] if route in ("production", "operations") else route,
+            route + "/" + d["op"]
+            if route in ("production", "operations", "control")
+            else route,
             target,
-            d.get("reason") or d.get("state") or d.get("role") or "workspace action",
+            "control"
+            if route == "control"
+            else d.get("reason")
+            or d.get("state")
+            or d.get("role")
+            or "workspace action",
             trace,
         )
         if key:
@@ -860,11 +927,10 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
             d["version"],
         )
     if root == "assets" and op == "revoke":
-        return one(
-            "UPDATE asset SET rights=jsonb_set(rights,'{consent}','false'),version=version+1 WHERE b=%s AND id=%s RETURNING id",
-            b,
-            id,
-        )
+        from .governance import withdraw
+        from .records import Records
+
+        return withdraw(Records(t, b, user, m, brand, actions), id)
     if route == "projects":
         require(type(d["stream"]) is int and d["name"].strip() and 0 <= d["stream"] < 8)
         return one(
@@ -938,11 +1004,27 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
     raise Http404()
 
 
+@csrf_exempt
+def bearer_api(request, resource):
+    return api(request, "developer/" + resource)
+
+
 urlpatterns = [
+    path(
+        "v1/developer/scim/v2/Users",
+        csrf_exempt(lambda request: bearer_api(request, "scim/v2/Users")),
+    ),
+    path(
+        "v1/developer/scim/v2/Users/<int:actor>",
+        csrf_exempt(
+            lambda request, actor: bearer_api(request, "scim/v2/Users/" + str(actor))
+        ),
+    ),
+    path("v1/developer/<str:resource>", bearer_api),
     path("v1/paystack/callback", callback),
     path("v1/<path:route>", api),
     re_path(
-        r"^(?P<file>app\.js|production\.js|layers\.js|operations\.js|formats\.js|style\.css)$",
+        r"^(?P<file>app\.js|production\.js|layers\.js|operations\.js|control\.js|formats\.js|style\.css)$",
         web,
     ),
     re_path(r"^.*$", web),

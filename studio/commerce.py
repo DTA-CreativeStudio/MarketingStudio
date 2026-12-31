@@ -14,7 +14,17 @@ from .entitlements import CURRENCIES, product
 
 def signup(d, verify=False):
     if verify:
-        t = one("SELECT activate_company(%s) id", sha(d["token"].encode()))["id"]
+        from django.db import transaction, IntegrityError
+
+        token = sha(d["token"].encode())
+        try:
+            with transaction.atomic():
+                t = one("SELECT activate_company(%s) id", token)["id"]
+        except IntegrityError:
+            return one(
+                "UPDATE signup SET retry=coalesce(retry,gen_random_uuid()) WHERE token=%s AND expires>now() RETURNING retry,false AS verified",
+                token,
+            )
         require(t, "Invalid or expired verification")
         return dict(verified=True)
     email = d["email"].strip().lower()
@@ -39,8 +49,8 @@ def signup(d, verify=False):
         "Already registered",
     )
     db(
-        """INSERT INTO signup VALUES(%s,%s,%s,%s,%s,now()+interval '1 hour')
-    ON CONFLICT(email) DO UPDATE SET token=excluded.token,password=excluded.password,organization=excluded.organization,brand=excluded.brand,expires=excluded.expires WHERE signup.expires<=now()""",
+        """INSERT INTO signup(email,token,password,organization,brand,expires) VALUES(%s,%s,%s,%s,%s,now()+interval '1 hour')
+    ON CONFLICT(email) DO UPDATE SET retry=NULL,token=excluded.token,password=excluded.password,organization=excluded.organization,brand=excluded.brand,expires=excluded.expires WHERE signup.expires<=now()""",
         email,
         sha(token.encode()),
         make_password(d["password"]),
@@ -131,6 +141,9 @@ def balance(s):
 
 
 def gate(s, capability, held=False):
+    from .governance import policy
+
+    check(policy(s)["region"] == "local")
     plan = contract(s)
     check(
         lifecycle(s) in ("active", "grace")
@@ -282,7 +295,9 @@ def manage(s, d):
             <= set("op project job model maximum cost price reason credit".split())
         )
         return meter(s, d if op != "reviewCharge" else d | dict(op="review"))
-    check(s.role == "owner" and not s.private)
+    check(
+        (s.role == "owner" or (s.role == "platform" and op == "plan")) and not s.private
+    )
     if op == "setupBrand":
         from .onboarding import configure
 
