@@ -42,9 +42,13 @@ def run_one():
         return False
     j = jobs[0]
     t, b, user = j["t"], j["b"], j["actor"]
+    db("SELECT pg_advisory_xact_lock(hashtext(%s))", t)
     try:
         with transaction.atomic():
             s = Records(t, b, user, *access(t, b, user))
+            from .commerce import gate
+
+            gate(s, "generate")
             result = workflow(s, dict(op="advance", id=j["id"], base=j["version"]))
             audit(t, b, user, "workflow/step", j["id"], result["state"], uid())
             if result["state"] == "running":

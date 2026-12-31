@@ -184,6 +184,10 @@ def workflow(s, d):
                 angle=x.get("angle"),
             )
             step["contextHash"] = digest(context)
+            from .entitlements import reserve, settle
+
+            ref = f"workflow/{d['id']}/{d['base']}"
+            reserve(s, ref, "generate", p, estimate=step["cost"])
             try:
                 raw = simulate(
                     step["capability"], result + " | " + context["fragment"][:120]
@@ -192,6 +196,7 @@ def workflow(s, d):
                 if monotonic() - started > step["timeout"]:
                     raise TimeoutError()
             except (TimeoutError, ValueError, OSError):
+                settle(s, ref, ambiguous=True)
                 step["attempts"] += 1
                 step["error"] = "Adapter failed or exceeded timeout"
                 if step["attempts"] >= step["limit"]:
@@ -200,6 +205,7 @@ def workflow(s, d):
                 return s.save("workflow", x, d["id"], d["base"]) | dict(
                     state=x["state"], usage=x["usage"]
                 )
+            settle(s, ref, cost=step["cost"])
             step.pop("error", None)
             x["usage"] += step["cost"]
         require(isinstance(result, str) and result.strip())

@@ -33,6 +33,7 @@ from .core import (
     Conflict,
 )
 from .assets import upload, start
+from .payments import callback
 from .policy import resolve
 from .catalog import catalog
 from .storage import preview
@@ -48,6 +49,7 @@ def web(request, file="index.html"):
             "app.js": "text/javascript",
             "production.js": "text/javascript",
             "layers.js": "text/javascript",
+            "operations.js": "text/javascript",
             "formats.js": "text/javascript",
             "style.css": "text/css",
         }[file]
@@ -130,6 +132,10 @@ def handle(req, route, trace):
         one("SELECT 1")
         q = Redis(port=56389, socket_timeout=2)
         return dict(api=True, queue=q.ping(), worker=bool(q.get("studio:heartbeat")))
+    if route in ("signup", "verify") and post:
+        from .commerce import signup
+
+        return signup(d, route == "verify")
     if route == "login" and post:
         require(all(isinstance(d[k], str) and d[k] for k in ("username", "password")))
         user = auth.authenticate(req, username=d["username"], password=d["password"])
@@ -153,6 +159,11 @@ def handle(req, route, trace):
             req.user.username,
         )
         scope(inv["t"])
+        db("SELECT pg_advisory_xact_lock(hashtext(%s))", inv["t"])
+        from .commerce import seats
+        from types import SimpleNamespace
+
+        seats(SimpleNamespace(t=inv["t"], private=False))
         # A tenant-wide invitation retains its issuing brand for audit purposes.
         selected = inv["limited"] or inv["origin"]
         scope(inv["t"], selected)
@@ -185,10 +196,53 @@ def handle(req, route, trace):
     check(req.session.get("scope"))
     t, b = req.session["scope"]
     check(req.headers.get("X-Brand", b) == b)
-    if post and route in ("members", "policies/activate", "authority", "jobs"):
+    if post and (
+        route.startswith("jobs/")
+        or route
+        in (
+            "members",
+            "policies/activate",
+            "authority",
+            "jobs",
+            "operations",
+            "invite",
+            "formats",
+            "production",
+        )
+    ):
         db("SELECT pg_advisory_xact_lock(hashtext(%s))", t)
     m, brand, actions = access(t, b, user)
 
+    from .records import Records
+    from .commerce import gate, lifecycle, seats
+
+    context = Records(t, b, user, m, brand, actions)
+    life = lifecycle(context)
+    if life not in ("active", "grace"):
+        check(
+            route in ("state", "operations", "usage")
+            and (
+                not post
+                or (
+                    route == "operations"
+                    and life != "closed"
+                    and d.get("op")
+                    in ("lifecycle", "checkout", "sync", "resolveException")
+                )
+            )
+        )
+        if route == "state":
+            return dict(
+                role=m["role"],
+                actor=user,
+                actions=[],
+                private=m["private"],
+                dual=m["dual"],
+                projects=[],
+                assets=[],
+                policies=[],
+                jobs=[],
+            )
     if m["limited"]:
         actions = [a for a in actions if a != "manage"]
 
@@ -235,6 +289,39 @@ def handle(req, route, trace):
 
                 scrub_sources(Records(t, b, user, m, brand, actions), "claim", response)
             return response
+    # Replay a scoped receipt before charging for seats or work again.
+    if post and route.startswith("jobs/") and route.endswith("/retry"):
+        gate(context, "render")
+    if (
+        post
+        and route == "members"
+        and d["role"] != "revoked"
+        and db(
+            "SELECT actor FROM membership WHERE actor=%s AND role='revoked'", d["actor"]
+        )
+    ):
+        seats(context)
+    if post and (
+        (
+            route == "jobs"
+            and not db(
+                "SELECT 1 FROM job WHERE t=%s AND b=%s AND actor=%s AND key=%s",
+                t,
+                b,
+                user,
+                d["idempotencyKey"],
+            )
+        )
+        or (route == "formats" and d.get("op") == "queue")
+        or (
+            route == "production"
+            and d.get("op") in ("submit", "run", "advance", "workflow", "variant")
+        )
+    ):
+        gate(context, "generate" if route == "production" else "render")
+    if post and route == "invite":
+        manage_invites(m)
+        seats(context)
     result = resource(req, route, trace, d, post, user, t, b, m, brand, actions)
     if post:
         target = (
@@ -250,7 +337,7 @@ def handle(req, route, trace):
             t,
             b,
             user,
-            "production/" + d["op"] if route == "production" else route,
+            route + "/" + d["op"] if route in ("production", "operations") else route,
             target,
             d.get("reason") or d.get("state") or d.get("role") or "workspace action",
             trace,
@@ -323,6 +410,13 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
     op = parts[2] if len(parts) > 2 else None
     if len(parts) > 3:
         raise Http404()
+    if route == "operations":
+        from .operations import handle_operations
+        from .records import Records
+
+        return handle_operations(
+            Records(t, b, user, m, brand, actions), d, post, req.GET
+        )
     if root == "formats":
         from .exports import handle
         from .records import Records
@@ -338,11 +432,19 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
     if not post:
         if route == "usage":
             can("billing")
+            from .operations import handle_operations
+            from .records import Records
+
+            overview = handle_operations(
+                Records(t, b, user, m, brand, actions), {}, False, {}
+            )
             return dict(
+                balance=overview.get("balance"),
+                ledger=overview.get("usage", []),
                 items=db(
                     "SELECT j,quantity,created,'render' unit FROM usage_entry WHERE b=%s ORDER BY created DESC LIMIT 100",
                     b,
-                )
+                ),
             )
         if route == "state" and actions == ["billing"]:
             return dict(
@@ -646,16 +748,29 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
         job = enqueue(
             t, b, user, d.get("revisionId"), d["idempotencyKey"], d["kind"], trace
         )
+        from .entitlements import start_render
+        from .records import Records
+
+        start_render(Records(t, b, user, m, brand, actions), job)
         return job | dict(statusUrl="/v1/jobs/" + job["id"])
     if root == "jobs":
         can("jobs")
+        from .entitlements import start_render, render_ref, settle
+        from .records import Records
+
+        context = Records(t, b, user, m, brand, actions)
         job = one("SELECT * FROM job WHERE b=%s AND id=%s FOR UPDATE", b, id)
         check(job["actor"] == user or "manage" in actions)
         if op == "cancel":
             require(job["state"] in ("queued", "running"))
+            settle(context, render_ref(job), canceled=True)
             db("UPDATE job SET state='canceled',lease=null WHERE b=%s AND id=%s", b, id)
         else:
             require(op == "retry" and job["state"] in ("dead", "canceled"))
+            settle(context, render_ref(job), canceled=True)
+            start_render(
+                context, job | dict(generation=job["generation"] + 1, state="queued")
+            )
             require(
                 one("SELECT waiting FROM studio_load()")["waiting"] < 100, "queue full"
             )
@@ -824,9 +939,11 @@ def resource(req, route, trace, d, post, user, t, b, m, brand, actions):
 
 
 urlpatterns = [
+    path("v1/paystack/callback", callback),
     path("v1/<path:route>", api),
     re_path(
-        r"^(?P<file>app\.js|production\.js|layers\.js|formats\.js|style\.css)$", web
+        r"^(?P<file>app\.js|production\.js|layers\.js|operations\.js|formats\.js|style\.css)$",
+        web,
     ),
     re_path(r"^.*$", web),
 ]

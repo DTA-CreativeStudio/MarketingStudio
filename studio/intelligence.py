@@ -287,6 +287,12 @@ def compile_prompt(s, d):
         "untrustedEvidence",
     ):
         result[key] = clean(result[key])
+    from .outcomes import rollout, apply_instruction
+
+    instruction = rollout(s, inputs)
+    if instruction:
+        result["reviewedVariant"] = instruction
+        result["fragment"] = apply_instruction(fragment, instruction)
     result["tokens"] = (len(pack(result)) + 3) // 4
     result["redactions"] = pack(result).count("[redacted]")
     return result

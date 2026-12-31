@@ -86,3 +86,53 @@ The adapter’s only network destination is 127.0.0.1 on the configured port. PO
 5. Do not claim native .fig compatibility. This audit only checks local browser SVG rendering.
 
 The corresponding requirement IDs, changed paths and commands are in the B21–B30 audit section of ledger.md. B31 remains next for independent work. No new migration or dependency is needed for the follow-up.
+
+## B31–B40 local operations · 2026-12-31
+
+Use Podman and run these commands from the workspace with the project virtual environment on PATH. provision.py initializes the two development login roles from the existing local .env on a fresh cluster. Use only the disposable local cluster. Browser checks require Chrome.
+
+```powershell
+podman compose up -d
+python manage.py migrate
+python provision.py
+python manage.py test studio operations_browser test_inputs --noinput
+python pilot.py
+npm.cmd run lint
+npm.cmd run build
+node verify.mjs
+python compatibility.py
+```
+
+Run python manage.py runserver 127.0.0.1:8031 --noreload and python worker.py in separate terminals. Keep the existing dispatcher running for project renders. Visit /operations after login. Test mail stays in .local/mail outside the test runner. Use the verification code in the newest local message. Signup and verify are POST /v1/signup and /v1/verify. Signup reserves an address for one hour. Verification creates the user, organization, membership, brand and 14-day trial atomically. Wake a suspended account through Operations. Export requested grants only the owner a current-brand snapshot of projects, drafts and asset inventory. Closed is terminal.
+
+GET /v1/operations returns the current plan, role-appropriate panels and history. POST to the same endpoint with a fresh Idempotency-Key and op. Use the same key on transport retry. See studio/test_operations.py for request bodies. Use reviewFlow with name and steps to save reusable assignments. Update with id and base. Pass flow and flowVersion on a submission to pin that version. Each review takes a successful job, destination and ordered steps. In the form, 2,3/4 requires 2 and 3 before 4. The API also accepts a channel condition per step. Resubmit a fresh review after changes. UTC times without an offset in an ambiguous local hour are refused. The worker simulates delivery. Unknown requires reconcile, with evidence for manual handoff. Review the final preview. After manual dispatch the owner or publisher can download the ZIP containing the proof, caption and destination manifest. Record evidence to confirm it. A private release remains disabled.
+
+CSV input accepts source,event,at,campaign,channel,variant,utm,measure,count,outcome. Include a UTC offset. Use opaque event IDs and a shared opaque outcome ID across touches. Qualified, consultation and conversion each count one outcome per measure in the window. Rates divide engagement by exposures and retained by views. A missing numerator or zero denominator yields unknown. Last recorded touch per outcome and measure within each period precedes filtering. The previous period has the same duration. Forget invalidates dependent recommendations. A human approves the regression comparison before staging. Staging uses deterministic 10% allocation. Promotion applies the reviewed instruction to future compilations. Rollback stops either stage.
+
+Illustrative plan versions take effect at from inclusive and expire at to exclusive. Preview proration before changing terms. A held amount is unavailable until capture, adjustment or release. Ambiguous costs remain held for finance review. The worker expires abandoned holds after one hour. Never retry an uncertain charge blindly. Use sync on the original invoice reference. PAYSTACK_TEST_SECRET and optional PAYSTACK_TEST_PLAN are process environment values only. Leave them unset in routine development. Only isolated test keys are accepted. POST /v1/paystack/callback verifies the raw-body legacy Paystack signature and looks up the transaction again. Subscription cancellation requires the matching customer and plan. Do not enable a merchant account or expose the development server. No live, tax or jurisdiction approval is implied.
+
+### Offline channel matrix checked 2026-12-31
+
+The limits below are local adapter ceilings. Provider quotas, account permissions and app review must be rechecked before enabling any network transport. No OAuth grant, public post or live token is issued. Manual delivery is available for unsupported combinations.
+
+|Account and reference|Fixture media|Required scope or task|Quota and approval gate|
+|---|---|---|---|
+|[LinkedIn member](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api)|PNG 5 MB|w_member_social|Application and member allocation, product access pending|
+|[Instagram professional](https://developers.facebook.com/docs/graph-api/reference/shadow-ig-user/content_publishing_limit)|JPEG 8 MB|instagram_business_content_publish|Check account publishing limit and Meta app review|
+|[X user](https://docs.x.com/fundamentals/rate-limits)|PNG 5 MB|tweet.write, tweet.read, users.read, media.write|Endpoint and user limits, developer access pending|
+|[Facebook Page](https://developers.facebook.com/docs/graph-api/reference/page/videos)|PNG 4 MB|CREATE_CONTENT, pages_manage_posts, pages_read_engagement, pages_show_list|Page usage limits, Meta review pending|
+|[YouTube channel](https://developers.google.com/youtube/data/reference/rest/v3/videos/insert)|MP4, provider ceiling 256 GiB, studio export ceiling 32 MB|youtube.upload|Verify project upload quota and audit status|
+
+Paystack references include [webhook signatures](https://paystack.com/docs/payments/webhooks/), [transactions](https://paystack.com/docs/api/transaction/) and [subscriptions](https://paystack.com/docs/api/subscription/). The pinned [server SDK](https://paystack.com/docs/v2/ke/developer-tools/server-sdks) verifies transactions after a signed local fixture passes validation. Dedicated signing keys, sandbox verification and merchant approval remain pending.
+
+Migrations 0009–0011 are additive. Back up PostgreSQL before upgrading. Stop workers and API before reverting code. Leave the journal, proof functions and append-only production history intact. Reconcile open holds, deliveries and invoices before resuming. For the isolated pilot retain each run under .local/pilot, correct the source and rerun in a new directory. Use python pilot.py --review RUN_ID for synthetic proofs only. Private rehearsal decisions require authenticated Operations. A changes decision requires a fresh run. Never promote synthetic artwork or placeholder contacts. No private material belongs in Git. Next independent slice is B41 after checking its prerequisites. See ledger for gates.
+
+### B31 through B40 owner decisions and recovery, 2026-12-31
+
+Use the preceding commands with migration 0012_controls applied and the pinned dependencies in requirements.txt. Migration 0012 adds a scoped encrypted grant table and journal indexes, orders dependent publications and routes invoice callbacks to the current owner. Check existing duplicate order and alias references before applying unique indexes. Resolve any conflict against the original evidence. Never delete journal history to force migration. Preserve backups of the pre-upgrade database and stop schedulers before restoring matching code and schema. Re-review old proofs if their binding predates the project field. For uncertain outcomes reconcile the original reference before retrying.
+
+Each channel uses a local request builder with a simulated grant. Refresh rotates the scoped secret and disconnect destroys it. Do not substitute live tokens or enable a network sender. Offline contracts include [LinkedIn images](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api), [Facebook Page photos](https://developers.facebook.com/docs/graph-api/reference/page/photos/) and [X media](https://docs.x.com/xdks/typescript/reference/clients/media). Link ordered posts with after on the same destination. A blocked successor waits for confirmation of the previous post. Cancel and resubmit if that predecessor can never complete. No receipt means no confirmation. Use manual handoff for unsupported formats or permissions. Analytics accepts CSV and explicitly permitted platformMetrics, webConversion and crmEvent batches. Keep event and outcome identifiers opaque. Deletion withdraws the event from dashboards and recommendations while retaining immutable history for replay protection.
+
+For private verification on a disposable database without an existing private tenant, set DTA_INPUT_DIR to the private input directory outside Git. Run python pilot.py --private "$env:DTA_INPUT_DIR" and set DTA_PILOT_RUN to the printed run UUID. Run python private_check.py for rollback-only import, policy comparison, file hashes and tenant checks. No signoff is recorded. To review persistently, provision a dedicated local owner via python manage.py createsuperuser, set STUDIO_OWNER to that username and run python -m studio.setup private. Keep demo users separate. Open /operations as the DTA owner, enter the run ID and inspect all files under .local/pilot/RUN_ID, including each tile, clip, slide and contact line. Record each of eight decisions with fixes and defects. A changes decision requires a new run. Reconfirm contacts and attest only after full inspection. Internal signoff and the five simulated receipts are separate actions. Neither grants distribution rights. Keep placeholder logos, type, audio and presenter blocked.
+
+The trial lasts 14 days. Failed renewal allows three days of grace. Returning from export or suspension restores the earlier time limit or subsequent billing restriction. Usage captures customer rates separately from provider cost. The current brand export excludes credentials and binary assets. Prices and test credits are illustrative. Keep PAYSTACK_TEST_NETWORK unset. Use signed local fixtures only. The timestamped signature uses PAYSTACK_TEST_WEBHOOK_SECRET when configured. No test keys are required for the suite. [Payment requests](https://paystack.com/docs/api/payment-request/) remain drafts without notifications. Reconcile finance exceptions against the authoritative reference and record the reason for resolution. Closing an exception does not reverse a charge or restore access. No external sandbox, tax, merchant or publishing approval has been granted.

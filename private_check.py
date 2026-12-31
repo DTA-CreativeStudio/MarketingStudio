@@ -27,6 +27,19 @@ def verify():
             "SELECT data FROM policy JOIN tenant ON t=tenant.id WHERE private ORDER BY policy.created DESC LIMIT 1"
         )
         assert row["data"] == validate(files) | dict(logos={}, provisional=True)
+        if run := os.getenv("DTA_PILOT_RUN"):
+            from studio.rehearsal import manifest_for
+            from studio.core import db, access
+            from studio.records import Records
+
+            scope = one(
+                "SELECT t,b FROM policy JOIN tenant ON t=tenant.id WHERE private"
+            )
+            t, b = scope["t"], scope["b"]
+            actor = User.objects.get(username=name).id
+            snapshot = manifest_for(Records(t, b, actor, *access(t, b, actor)), run)
+            assert len(snapshot["files"]) == 26 and len(snapshot["stages"]) == 8
+            db("RESET ROLE")
         files[next(iter(files))] += "\nDraft comparison"
         with patch("studio.setup.read", return_value=files):
             setup(True)
@@ -94,11 +107,12 @@ def verify():
                     count += 1
         assert count == 576
         db("RESET ROLE")
-        other = one(
-            "SELECT t,brand.id FROM brand JOIN tenant ON tenant.id=brand.t WHERE tenant.name='Orbit' AND brand.name='Main'"
-        )
-        owner = User.objects.get(username="owner").id
-        t, b = other["t"], other["id"]
+        from studio.setup import brand
+
+        t = one("INSERT INTO tenant(name) VALUES(%s) RETURNING id", uid())["id"]
+        b = brand(t, "Main")
+        owner = User.objects.create_user(uid()).id
+        db("INSERT INTO membership(t,actor,role) VALUES(%s,%s,'owner')", t, owner)
         assert not any(
             r["data"].get("moduleKey")
             for r in Records(t, b, owner, *access(t, b, owner)).items("prompt")

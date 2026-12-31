@@ -63,7 +63,7 @@ const select = (name, label, list, value) =>
 const can = (a) => state.actions.includes(a);
 function login() {
   brand = null;
-  app.innerHTML = `<form class="panel login" id="login">${logo}<h1>Welcome back</h1><p>Sign in to your local workspace.</p>${input("username", "Username")}${input("password", "Password", "", "password")}${submit("Sign in")}</form>`;
+  app.innerHTML = `<form class="panel login" id="login">${logo}<h1>Welcome back</h1><p>Sign in to your local workspace.</p>${input("username", "Username")}${input("password", "Password", "", "password")}${submit("Sign in")}</form><details class="panel"><summary>Create a trial workspace</summary><form id="signup">${input("email", "Email", "", "email")}${input("password", "Password (12 or more characters)", "", "password")}${input("organization", "Organization")}${input("brand", "First brand")}${submit("Request verification")}</form><form id="verify">${input("token", "Local test mail token")}${submit("Verify email")}</form></details>`;
 }
 async function boot() {
   try {
@@ -110,6 +110,11 @@ async function refresh() {
     document
       .querySelector("aside nav")
       .insertAdjacentHTML("beforeend", link("formats", "Formats"));
+  $("aside nav").insertAdjacentHTML(
+    "beforeend",
+    link("operations", "Operations"),
+  );
+  if (page === "operations") return operations(main);
   if (page === "formats") return formats(main);
   if (page === "production") return production(main);
   if (
@@ -471,6 +476,15 @@ document.onsubmit = action(async (e) => {
         base: project.head,
       });
       break;
+    case "signup":
+      await api("signup", d);
+      say("Check the local test mailbox for your verification token.");
+      return;
+    case "verify":
+      await api("verify", d);
+      login();
+      say("Verified. Sign in with your email.");
+      return;
     case "login":
       await api("login", d);
       return boot();

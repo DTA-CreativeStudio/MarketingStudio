@@ -52,9 +52,11 @@ def run():
             p = browser.new_page(viewport={"width": 1360, "height": 920})
             p.on("pageerror", lambda e: print("browser", e))
             p.goto(base)
-            p.locator("[name=username]").fill(name)
-            p.locator("[name=password]").fill(env["DEMO_PASSWORD"])
-            p.get_by_text("Sign in", exact=True).click()
+            # The collapsed signup form also contains a password field.
+            form = p.locator("form#login")
+            form.get_by_label("Username", exact=True).fill(name)
+            form.get_by_label("Password", exact=True).fill(env["DEMO_PASSWORD"])
+            form.get_by_role("button", name="Sign in", exact=True).click()
             expect(p.locator("#search")).to_be_visible()
             return p
 

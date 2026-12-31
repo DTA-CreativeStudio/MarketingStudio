@@ -128,7 +128,14 @@ def process(e):
     threading.Thread(target=beat, args=(stop, row), daemon=True).start()
     try:
         with transaction.atomic():
-            check("jobs" in access(t, b, row["actor"])[2])
+            from studio.entitlements import authorize, settle, render_ref
+
+            db("SELECT pg_advisory_xact_lock(hashtext(%s))", t)
+            from studio.records import Records
+
+            context = Records(t, b, row["actor"], *access(t, b, row["actor"]))
+            context.allow("jobs")
+            authorize(context, render_ref(row), "render")
             if row["r"]:
                 scene = one(
                     "SELECT scene FROM revision WHERE b=%s AND id=%s", b, row["r"]
@@ -177,7 +184,14 @@ def process(e):
         proof = io.BytesIO()
         im.save(proof, "PNG")
         with transaction.atomic():
-            check("jobs" in access(t, b, row["actor"])[2])
+            from studio.entitlements import authorize, settle, render_ref
+
+            db("SELECT pg_advisory_xact_lock(hashtext(%s))", t)
+            from studio.records import Records
+
+            context = Records(t, b, row["actor"], *access(t, b, row["actor"]))
+            context.allow("jobs")
+            authorize(context, render_ref(row), "render")
             if row["r"]:
                 validate_scene(t, b, scene)
             # Fence late workers and commit usage with the immutable output.
@@ -197,6 +211,7 @@ def process(e):
                 data,
                 proof.getvalue(),
             )
+            settle(context, render_ref(row))
             db(
                 "INSERT INTO usage_entry(t,b,j,step) VALUES(%s,%s,%s,'png') ON CONFLICT DO NOTHING",
                 t,
@@ -257,6 +272,12 @@ def run():
                     from studio.runner import run_one
                     from studio.exports import take_export
 
+                    from studio.delivery import tick
+
+                    from studio.commerce import expire_one
+
+                    expire_one()
+                    tick()
                     run_one()
                     take_export()
                 q.set(stream + ":heartbeat", consumer, ex=30)
