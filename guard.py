@@ -19,7 +19,7 @@ def inspect(name, raw):
     ):
         raise SystemExit("Private file " + name)
     if re.search(
-        rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|gh[pousr]_[a-zA-Z0-9]{32,}|AKIA[A-Z0-9]{16}|(?:APP_PASSWORD|DISPATCH_PASSWORD|SECRET_KEY|DB_PASSWORD|DEMO_PASSWORD)=[a-f0-9]{30,}",
+        rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|gh[pousr]_[a-zA-Z0-9]{32,}|AKIA[A-Z0-9]{16}|(?:APP_PASSWORD|DISPATCH_PASSWORD|SECRET_KEY|DB_PASSWORD|DEMO_PASSWORD|STUDIO_TOKEN|STUDIO_TRANSFER_SECRET|STUDIO_SINK_SECRET|PAYSTACK_TEST_SECRET)\s*=\s*['\"]?[a-zA-Z0-9_+-]{24,}",
         raw,
     ):
         raise SystemExit("Possible secret in " + name)

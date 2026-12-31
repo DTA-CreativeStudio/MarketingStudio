@@ -19,10 +19,10 @@ DATABASES = {
     "default": dict(
         ENGINE="django.db.backends.postgresql",
         HOST="127.0.0.1",
-        PORT=55438,
+        PORT=int(env.get("STUDIO_DB_PORT", "55438")),
         USER="postgres",
         PASSWORD=env["DB_PASSWORD"],
-        NAME="postgres",
+        NAME=env.get("STUDIO_DB_NAME", "postgres"),
         CONN_MAX_AGE=60,
     )
 }

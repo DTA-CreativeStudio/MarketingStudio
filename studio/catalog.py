@@ -53,8 +53,8 @@ def catalog(req, b, offset, brand):
     )
     assets = page(
         ASSETS
-        + " AND strpos(lower(a.name||' '||coalesce(a.tags,'')),lower(%s))>0 ORDER BY a.created DESC,a.id",
-        [b, req.GET.get("assetQuery", "")[:180]],
+        + " AND (%s='' OR rights->>'consent'='true') AND strpos(lower(a.name||' '||coalesce(a.tags,'')),lower(%s))>0 ORDER BY a.created DESC,a.id",
+        [b, req.GET.get("assetQuery", "")[:180], req.GET.get("assetQuery", "")[:180]],
         number(req, "assets"),
     )
     policies = page(

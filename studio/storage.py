@@ -83,6 +83,38 @@ def cache():
     return store
 
 
+def drain_previews(t, b):
+    """Retry idempotent cache deletes after commit, including after worker restart."""
+    from .core import db, scope
+
+    if settings.ENV.get("PREVIEW_STORE") != "s3":
+        return
+    with transaction.atomic():
+        scope(t, b)
+        rows = db(
+            """SELECT * FROM preview_purge WHERE due<=now()
+            ORDER BY due LIMIT 8 FOR UPDATE SKIP LOCKED"""
+        )
+        for row in rows:
+            key = (t, b, row["hash"], row["preview_hash"])
+            try:
+                store = cache()
+                store.client.delete_object(Bucket=store.bucket, Key=store.path(row))
+            except Exception:
+                logging.warning("Preview purge pending")
+                db(
+                    """UPDATE preview_purge SET attempts=attempts+1,
+                    due=now()+interval '30 seconds'*power(2,least(attempts,7))
+                    WHERE (t,b,hash,preview_hash)=(%s,%s,%s,%s)""",
+                    *key,
+                )
+                break
+            db(
+                "DELETE FROM preview_purge WHERE (t,b,hash,preview_hash)=(%s,%s,%s,%s)",
+                *key,
+            )
+
+
 def preview(row):
     # The caller must have checked current ownership, quarantine and rights.
     # Populate only after commit, so temporary private imports never enter S3.

@@ -127,12 +127,20 @@ def export(s, d):
         )
     bundle = dict(schemaVersion="1.0", files=files)
     require(len(files) <= 100 and len(pack(bundle)) < 6000000, "Archive limit exceeded")
-    return bundle | dict(
-        signature=signing.Signer(salt="bundle").signature(digest(bundle))
-    )
+    return bundle | dict(signature=bundle_signer().signature(digest(bundle)))
 
 
 PROMPT_FIELDS = "title fragment variables channels constraints schema negative examples visibility task requires".split()
+
+
+def bundle_signer():
+    import os
+
+    key = os.getenv("STUDIO_TRANSFER_SECRET")
+    if key:
+        require(len(key) >= 32)
+        return signing.Signer(key=key, salt="studio.portable.v1", fallback_keys=[])
+    return signing.Signer(salt="bundle")
 
 
 def transfer(s, d):
@@ -145,7 +153,7 @@ def transfer(s, d):
         and len(pack(bundle)) < 6000000
     )
     try:
-        signing.Signer(salt="bundle").unsign(h + ":" + bundle["signature"])
+        bundle_signer().unsign(h + ":" + bundle["signature"])
     except signing.BadSignature:
         raise ValueError("Invalid archive signature")
     confirm = d.get("confirm")

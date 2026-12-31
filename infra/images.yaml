@@ -1,0 +1,12 @@
+# Reviewed local image identities for the Windows Podman VM. Verify target architecture before promotion.
+services:
+  db:
+    tmpfs:
+      - /etc/ssl/private:ro,noexec,nosuid,nodev,notmpcopyup
+    image: docker.io/library/postgres@sha256:7e32e9833a6fb1c92c32552794cb6ed569d51b445a54907d35fc112ef39684db
+  queue:
+    image: docker.io/library/redis@sha256:3e0669e42d4fe421c9dea0ba5fbc04d336b80b4f32a6c7d25bee3a1d089288a1
+  storage:
+    image: docker.io/chrislusf/seaweedfs@sha256:bb05d66d2963b1cc48073190781c3dd29e2c4c88a2ae2986bf58e38c86d89c6e
+  mail:
+    image: docker.io/axllent/mailpit@sha256:3ad9483ac2dea937ae402b95435ab12c3355d2373a1002a49491db0be536d8fa
