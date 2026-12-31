@@ -88,6 +88,8 @@ def setup(private=False, folder=None):
         name,
         private,
     )["id"]
+    if one("SELECT private FROM tenant WHERE id=%s", t)["private"] != private:
+        raise ValueError("Tenant track mismatch")
     b = brand(t, "Main")
     if private:
         owner = User.objects.get(username=os.environ["STUDIO_OWNER"], is_active=True)

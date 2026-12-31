@@ -10,6 +10,10 @@ def today():
 
 class Records:
     def __init__(self, t, b, user, m, brand, actions):
+        self.role = m.get("role")
+        self.limited = m.get("limited")
+        self.dual = m.get("dual", True)
+        self.brand_version = brand.get("version")
         self.t, self.b, self.user, self.private, self.active, self.actions = (
             t,
             b,

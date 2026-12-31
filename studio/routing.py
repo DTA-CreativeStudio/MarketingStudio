@@ -159,12 +159,22 @@ def select_provider(s, d):
 
 
 def request(s, d):
+    from .commerce import contract
+
     s.allow("jobs")
     db("SELECT pg_advisory_xact_lock(hashtext(%s))", s.b)
     if d["op"] in ("cancelRequest", "poll"):
         r = s.get("request", d["id"])
         x = r["data"]
         check(r["actor"] == s.user)
+        if x.get("reservation") and x["state"] == "queued" and d["op"] == "poll":
+            from .entitlements import authorize
+
+            authorize(s, x["reservation"], "generate")
+            require(
+                x["plan"] == contract(s)["version"],
+                "Plan changed. Reconcile the reservation.",
+            )
         if x["state"] == "unknown":
             # The adapter already accepted this ID. Retrieve the stored result once.
             x.update(
@@ -185,6 +195,12 @@ def request(s, d):
                 )
         else:
             return dict(id=r["id"], version=r["version"]) | x
+        if x.get("reservation"):
+            from .entitlements import settle
+
+            settle(
+                s, x["reservation"], cost=x["usage"], canceled=x["state"] == "canceled"
+            )
         return s.save("request", x, r["id"], r["version"]) | x
     if d["op"] == "submit":
         fingerprint = digest([d["modality"], d["input"]])
@@ -244,6 +260,12 @@ def request(s, d):
             state="queued",
             input=d["input"],
         )
+        from .core import uid
+
+        x.update(reservation="provider/" + uid(), plan=contract(s)["version"])
+        from .entitlements import reserve
+
+        reserve(s, x["reservation"], "generate", p, d.get("project"), x["estimate"])
         if fault == "timeout":
             x.update(state="unknown", accepted=simulate(x["modality"], x.pop("input")))
         break

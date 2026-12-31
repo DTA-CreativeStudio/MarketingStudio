@@ -22,6 +22,9 @@ from .core import (
     Conflict,
 )
 from .records import Records
+from .entitlements import reserve, authorize, settle
+from django.core.exceptions import PermissionDenied
+from django.http import Http404
 from .rendering import inspect, render, FORMATS
 from .preflight import report, diff
 from .interchange import bundle, restore, check_transfer
@@ -294,11 +297,13 @@ def handle(s, post, d, id, query):
         return save(s, d["source"], d.get("id"), d.get("base"), d.get("target"))
     s.allow("jobs")
     if op == "cancel":
-        return one(
+        canceled = one(
             "UPDATE draft_export SET state='canceled' WHERE b=%s AND id=%s AND state IN ('queued','running') RETURNING id",
             s.b,
             d["id"],
         )
+        settle(s, "export/" + canceled["id"], canceled=True)
+        return canceled
     require(op == "queue" and type(d["base"]) is int)
     fmt = d["fmt"]
     job = dict(source=d["id"], version=d["base"], fmt=fmt)
@@ -317,7 +322,7 @@ def handle(s, post, d, id, query):
     )
     if pending:
         return pending[0]
-    return one(
+    export = one(
         "INSERT INTO draft_export(t,b,source,version,actor,fmt) VALUES(%s,%s,%s,%s,%s,%s) RETURNING id",
         s.t,
         s.b,
@@ -326,6 +331,8 @@ def handle(s, post, d, id, query):
         s.user,
         fmt,
     )
+    reserve(s, "export/" + export["id"], "render", fmt)
+    return export
 
 
 def progress(j, n):
@@ -395,6 +402,7 @@ def take_export():
     try:
         with ThreadPoolExecutor(1) as pool, transaction.atomic():
             s = Records(t, b, user, *access(t, b, user))
+            authorize(s, "export/" + j["id"], "render")
             job = one(
                 "SELECT * FROM draft_export WHERE id=%s AND attempt=%s AND state='running'",
                 j["id"],
@@ -422,6 +430,16 @@ def take_export():
     with transaction.atomic():
         identify(user)
         scope(t, b)
+        db("SELECT pg_advisory_xact_lock(hashtext(%s))", t)
+        context = Records(t, b, user, dict(private=False), dict(active=None), [])
+        if raw:
+            try:
+                context = Records(t, b, user, *access(t, b, user))
+                context.allow("jobs")
+                authorize(context, "export/" + j["id"], "render")
+            except (PermissionDenied, Http404, ValueError):
+                error = "Entitlement changed during export"
+                raw = None
         state = "succeeded" if raw else "failed"
         if db(
             "UPDATE draft_export SET state=%s,checksum=%s,artifact=%s,error=%s,progress=100 WHERE id=%s AND state='running' AND attempt=%s RETURNING id",
@@ -432,6 +450,12 @@ def take_export():
             j["id"],
             j["attempt"],
         ):
+            settle(
+                context,
+                "export/" + j["id"],
+                cost=sum(m["units"] for m in usage) if raw else 0,
+                canceled=not raw,
+            )
             if raw:
                 s.save(
                     "proofReport",
